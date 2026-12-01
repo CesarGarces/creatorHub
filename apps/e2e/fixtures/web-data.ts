@@ -100,6 +100,11 @@ export const webApiRoutes: Record<string, unknown> = {
   },
   "/chat/tools": [],
   "/ai/models": [],
+  "/user/model-preferences": {
+    selections: { text: null, image: null, video: null },
+    favorites: { text: [], image: [], video: [] },
+    updatedAt: null,
+  },
   "/credits/plans": [
     {
       id: "plan_payg",

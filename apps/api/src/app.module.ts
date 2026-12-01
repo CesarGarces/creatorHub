@@ -46,6 +46,7 @@ import { UserStyleModule } from "./modules/user-style/user-style.module";
 import { SocialModule } from "./modules/social/social.module";
 import { CommunityBotModule } from "./modules/community-bot/community-bot.module";
 import { DashboardLayoutModule } from "./modules/dashboard-layout/dashboard-layout.module";
+import { ModelPreferencesModule } from "./modules/model-preferences/model-preferences.module";
 import { AssetEngagementModule } from "./modules/asset-engagement/asset-engagement.module";
 
 // Import tools (registers them via registerTool)
@@ -151,6 +152,8 @@ const throttlerStorage = process.env.REDIS_URL
 
     // Dashboard widgets: order + visibility per user
     DashboardLayoutModule,
+    // "My models": the models each user keeps in the tools' model menu
+    ModelPreferencesModule,
     // Likes & views of the user's assets (dashboard widget)
     AssetEngagementModule,
 

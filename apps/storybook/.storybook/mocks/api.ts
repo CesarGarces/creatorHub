@@ -32,6 +32,11 @@ export const DEFAULT_API_ROUTES: ApiRoutes = {
   "/tools": [],
   "/user/favorites": [],
   "/user/dashboard-layout": { widgets: [], updatedAt: null },
+  "/user/model-preferences": {
+    selections: { text: null, image: null, video: null },
+    favorites: { text: [], image: [], video: [] },
+    updatedAt: null,
+  },
   "/credits/transactions": [],
   "/credits/plans": [],
 };

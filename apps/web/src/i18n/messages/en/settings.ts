@@ -71,6 +71,43 @@ export const settings = {
     openDashboard: "Open dashboard",
     saveFailed: "Couldn't save your dashboard. Your last change was undone.",
   },
+  models: {
+    title: "AI models",
+    description:
+      "Choose the models that appear in your tools' model menu. Changes are saved automatically.",
+    search: "Search models",
+    searchPlaceholder: "Search by name or ID",
+    categories: {
+      text: {
+        title: "Text",
+        usedBy:
+          "Chat, Script Writer, Content Translator, Content Planner, Community Bot and video analysis",
+      },
+      image: {
+        title: "Image",
+        usedBy: "Thumbnail Generator and other image tools",
+      },
+      video: {
+        title: "Video",
+        usedBy: "Video Generator",
+      },
+    },
+    allShown: "All shown ({count})",
+    someShown: "{selected} of {total} shown",
+    selectAll: "Select all",
+    selectAllLabel: "Select all {category} models",
+    emptyCategory: "No models of this type are available right now.",
+    noMatches: "No models match your search.",
+    note: "Each type keeps at least one model. While every model of a type is on, new ones are added automatically.",
+    favorite: "Favorite: {name}",
+    favoritesNote:
+      "Tap ★ to make a model a favorite: favorites go first in the model menu, and tools with no model chosen yet start with your first favorite.",
+    reset: "Show all models",
+    resetDone: "Your tools list every model again.",
+    saveFailed: "Couldn't save your models. Your last change was undone.",
+    loadFailed: "Couldn't load the models.",
+    retry: "Try again",
+  },
   integrations: {
     title: "Integrations",
     description: "Connect your social accounts",

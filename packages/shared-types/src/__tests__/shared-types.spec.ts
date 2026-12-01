@@ -184,6 +184,95 @@ describe("dashboard widgets contract", () => {
   });
 });
 
+describe("model preferences contract (Settings → AI models)", () => {
+  it("pins the categories and the task type each one lists", () => {
+    expect(types.MODEL_CATEGORIES).toEqual(["text", "image", "video"]);
+    expect(types.MODEL_CATEGORY_TASK_TYPES).toEqual({
+      text: "text-generation",
+      image: "image-generation",
+      video: "video-generation",
+    });
+  });
+
+  it("maps task types to categories", () => {
+    expect(types.modelCategoryOf("text-generation")).toBe("text");
+    expect(types.modelCategoryOf("image-generation")).toBe("image");
+    expect(types.modelCategoryOf("video-generation")).toBe("video");
+    expect(types.modelCategoryOf("embedding")).toBeNull();
+    expect(types.modelCategoryOf("speech-to-text")).toBeNull();
+  });
+
+  it("anything that isn't an object normalizes to 'all models'", () => {
+    for (const value of [undefined, null, "x", 42, [], ["a"]]) {
+      expect(types.normalizeModelSelections(value)).toEqual({
+        text: null,
+        image: null,
+        video: null,
+      });
+    }
+    expect(types.isDefaultModelSelections(types.defaultModelSelections())).toBe(
+      true,
+    );
+  });
+
+  it("trims, de-duplicates and drops non-string or empty ids", () => {
+    expect(
+      types.normalizeModelSelections({
+        text: [" a/b ", "a/b", "", "  ", 7, null, "c"],
+        image: "flux",
+        video: [],
+        audio: ["x"],
+      }),
+    ).toEqual({ text: ["a/b", "c"], image: null, video: null });
+  });
+
+  it("an empty list reads as 'all models'", () => {
+    const result = types.normalizeModelSelections({ text: [""], image: [] });
+    expect(result).toEqual({ text: null, image: null, video: null });
+    expect(types.isDefaultModelSelections(result)).toBe(true);
+    expect(
+      types.isDefaultModelSelections({ text: ["m"], image: null, video: null }),
+    ).toBe(false);
+  });
+
+  it("bounds the list size and the id length", () => {
+    const many = Array.from({ length: 500 }, (_, i) => `m-${i}`);
+    const tooLong = "x".repeat(types.MAX_MODEL_ID_LENGTH + 1);
+    const result = types.normalizeModelSelections({
+      image: [tooLong, ...many],
+    });
+    expect(result.image).toHaveLength(types.MAX_MODELS_PER_CATEGORY);
+    expect(result.image![0]).toBe("m-0");
+  });
+});
+
+describe("model favorites contract", () => {
+  it("anything that isn't an object means no favorites", () => {
+    for (const value of [undefined, null, "x", 42, ["a"]]) {
+      expect(types.normalizeModelFavorites(value)).toEqual({
+        text: [],
+        image: [],
+        video: [],
+      });
+    }
+    expect(types.hasNoModelFavorites(types.defaultModelFavorites())).toBe(true);
+  });
+
+  it("trims, de-duplicates, drops bad ids and bounds each list", () => {
+    const many = Array.from({ length: 50 }, (_, i) => `m-${i}`);
+    const result = types.normalizeModelFavorites({
+      text: [" a ", "a", "", 3, "b"],
+      image: "flux",
+      video: many,
+      audio: ["x"],
+    });
+    expect(result.text).toEqual(["a", "b"]);
+    expect(result.image).toEqual([]);
+    expect(result.video).toHaveLength(types.MAX_FAVORITES_PER_CATEGORY);
+    expect(types.hasNoModelFavorites(result)).toBe(false);
+  });
+});
+
 describe("asset engagement contract", () => {
   it("bounds the top list", () => {
     expect(types.ASSET_ENGAGEMENT_DEFAULT_TOP).toBe(4);

@@ -74,6 +74,44 @@ export const settings: Messages["settings"] = {
     saveFailed:
       "Não foi possível salvar seu painel. Sua última alteração foi desfeita.",
   },
+  models: {
+    title: "Modelos de IA",
+    description:
+      "Escolha os modelos que aparecem no menu de modelos das suas ferramentas. As alterações são salvas automaticamente.",
+    search: "Buscar modelos",
+    searchPlaceholder: "Busque por nome ou ID",
+    categories: {
+      text: {
+        title: "Texto",
+        usedBy:
+          "Chat, Script Writer, Content Translator, Content Planner, Community Bot e análise de vídeo",
+      },
+      image: {
+        title: "Imagem",
+        usedBy: "Thumbnail Generator e outras ferramentas de imagem",
+      },
+      video: {
+        title: "Vídeo",
+        usedBy: "Video Generator",
+      },
+    },
+    allShown: "Todos visíveis ({count})",
+    someShown: "{selected} de {total} visíveis",
+    selectAll: "Selecionar todos",
+    selectAllLabel: "Selecionar todos os modelos de {category}",
+    emptyCategory: "Nenhum modelo deste tipo está disponível no momento.",
+    noMatches: "Nenhum modelo corresponde à sua busca.",
+    note: "Cada tipo mantém pelo menos um modelo. Enquanto todos os modelos de um tipo estiverem ativados, os novos são adicionados automaticamente.",
+    favorite: "Favorito: {name}",
+    favoritesNote:
+      "Toque em ★ para marcar um modelo como favorito: os favoritos aparecem primeiro no menu de modelos e as ferramentas sem um modelo escolhido começam com o seu primeiro favorito.",
+    reset: "Mostrar todos os modelos",
+    resetDone: "Suas ferramentas voltam a mostrar todos os modelos.",
+    saveFailed:
+      "Não foi possível salvar seus modelos. Sua última alteração foi desfeita.",
+    loadFailed: "Não foi possível carregar os modelos.",
+    retry: "Tentar novamente",
+  },
   integrations: {
     title: "Integrações",
     description: "Conecte suas contas de redes sociais",

@@ -73,6 +73,44 @@ export const settings: Messages["settings"] = {
     openDashboard: "Abrir panel",
     saveFailed: "No se pudo guardar tu panel. Se deshizo tu último cambio.",
   },
+  models: {
+    title: "Modelos de IA",
+    description:
+      "Elige los modelos que aparecen en el menú de modelos de tus herramientas. Los cambios se guardan automáticamente.",
+    search: "Buscar modelos",
+    searchPlaceholder: "Busca por nombre o ID",
+    categories: {
+      text: {
+        title: "Texto",
+        usedBy:
+          "Chat, Script Writer, Content Translator, Content Planner, Community Bot y análisis de video",
+      },
+      image: {
+        title: "Imagen",
+        usedBy: "Thumbnail Generator y otras herramientas de imagen",
+      },
+      video: {
+        title: "Video",
+        usedBy: "Video Generator",
+      },
+    },
+    allShown: "Todos visibles ({count})",
+    someShown: "{selected} de {total} visibles",
+    selectAll: "Seleccionar todos",
+    selectAllLabel: "Seleccionar todos los modelos de {category}",
+    emptyCategory: "No hay modelos de este tipo disponibles por ahora.",
+    noMatches: "Ningún modelo coincide con tu búsqueda.",
+    note: "Cada tipo conserva al menos un modelo. Mientras todos los modelos de un tipo estén activados, los nuevos se añaden automáticamente.",
+    favorite: "Favorito: {name}",
+    favoritesNote:
+      "Toca ★ para marcar un modelo como favorito: los favoritos aparecen primero en el menú de modelos y las herramientas sin un modelo elegido empiezan con tu primer favorito.",
+    reset: "Mostrar todos los modelos",
+    resetDone: "Tus herramientas vuelven a mostrar todos los modelos.",
+    saveFailed:
+      "No se pudieron guardar tus modelos. Se deshizo tu último cambio.",
+    loadFailed: "No se pudieron cargar los modelos.",
+    retry: "Reintentar",
+  },
   integrations: {
     title: "Integraciones",
     description: "Conecta tus cuentas sociales",

@@ -16,6 +16,7 @@ import {
 import { TopBar } from "@/components/layout/top-bar";
 import { XAccountCard } from "@/components/settings/x-account-card";
 import { DashboardWidgetsCard } from "@/components/settings/dashboard-widgets-card";
+import { ModelPreferencesCard } from "@/components/settings/model-preferences-card";
 import { useAuthStore } from "@/store/auth.store";
 import { useCreditsStore } from "@/store/credits.store";
 import api from "@/lib/api";
@@ -253,6 +254,9 @@ export default function SettingsPage() {
 
         {/* Dashboard personalization: widgets, order, preview */}
         <DashboardWidgetsCard />
+
+        {/* AI models: the models listed in the tools' model menu */}
+        <ModelPreferencesCard />
 
         {/* Integrations */}
         <XAccountCard />

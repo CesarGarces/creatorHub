@@ -10,6 +10,7 @@
 1. [Architecture Overview](#1-architecture-overview)
 2. [Monorepo Structure](#2-monorepo-structure)
    2f. [Dashboard widgets](#2f-dashboard-widgets)
+   2g. [My models (Settings → AI models)](#2g-my-models-settings--ai-models)
 3. [Tool Registry System](#3-tool-registry-system)
 4. [AI Engine Design](#4-ai-engine-design)
 5. [Database Schema](#5-database-schema)
@@ -811,6 +812,137 @@ with container queries (`@container`, e.g. Recommendations goes two-up from
 
 ---
 
+## 2g. My models (Settings → AI models)
+
+Every tool picks its model from the same dropdown, `ProviderSelect`
+(`apps/web/src/components/provider-select.tsx`): Chat, Script Writer, Content
+Translator, Content Planner, Community Bot, Video Clipper (text models), image
+tools (image models) and Video Generator (video models). In **Settings → AI
+models** (`/settings#models`) each user chooses which active models that
+dropdown lists, per **category**:
+
+| Category | `ModelMetadata.taskType` | Tool modes (`mapModesToTaskTypes`) |
+| -------- | ------------------------ | ---------------------------------- |
+| `text`   | `text-generation`        | `text`, `chat`, `translation`      |
+| `image`  | `image-generation`       | `image`                            |
+| `video`  | `video-generation`       | `video`                            |
+
+It is a **display preference, not a permission**: generation endpoints accept
+any active model, as before, and admins still decide which models are active.
+
+### Layers
+
+```
+packages/shared-types   model-preferences.types.ts — the contract
+                        MODEL_CATEGORIES · MODEL_CATEGORY_TASK_TYPES
+                        ModelSelections = { text, image, video }: string[] | null
+                        normalizeModelSelections(unknown) → valid selections
+        │
+        ├── apps/api  modules/model-preferences/
+        │     GET · PUT · DELETE /user/model-preferences  (JwtAuthGuard)
+        │     DTO: per category null or ≤ 200 model ids (Admin's id charset),
+        │          favorites ≤ 20 ids per category (optional)
+        │     ModelPreferencesService → Prisma UserModelPreferences (1 row / user)
+        │
+        └── apps/web
+              lib/model-preferences.ts   pure: dedupe, applyModelSelections
+                                         (+ fallback), toggle, effective list
+              store/model-preferences.store.ts   load once per user, optimistic
+                                                 + serial saves, revert on error
+              lib/model-tips.ts · hooks/use-model-tips.ts
+                                         "Best for…" tips and badges
+              components/provider-select.tsx     filters the menu; "Manage my
+                                                 models" link; fallback hint; tips
+              components/settings/model-preferences-card.tsx
+```
+
+### Rules
+
+- **`null` = every active model** (the default, so nothing changes for users
+  who never open the card). A category only becomes a list once the user
+  switches a model off; switching every model on again stores `null`, so models
+  activated later show up automatically. An empty list is never stored — it
+  reads as `null`. Categories are independent.
+- **Ids are `ModelMetadata.modelId`** (what the tools send), so one choice
+  covers the same model listed by several providers — the menu de-duplicates
+  by `modelId` too. On save the API keeps only ids of existing models of that
+  category's task type; when no category is customized the row is deleted.
+  A chosen model an admin switches off stays in the list and comes back with it.
+- **A tool is never left without a model.** The card keeps at least one model
+  per category, and if none of the chosen models is in a tool's menu (all
+  switched off, or the tool needs vision — `requireVision` — and none of the
+  chosen text models has it) the menu lists every model of that category and
+  shows a hint linking to the card (`applyModelSelections` → `fallback`).
+- The menu waits for the user's selections before listing or auto-selecting,
+  so it never picks from the full list and then switches. When the current
+  model is taken off the list (e.g. in Settings while the chat widget is
+  open) it switches to the first listed one, as it does for a removed model.
+- Loading the selections fails → every model is listed (tools keep working).
+  A failed save puts back the last saved selections and shows a toast.
+
+### Favorite models
+
+The ★ next to each model in Settings → AI models makes it a **favorite**.
+Favorites go first in the model menu under a **Favorites** heading (an ARIA
+`group` inside the listbox; the other models follow under **Other models**),
+marked with a star — so a tool with no model chosen yet starts with the
+user's first favorite (the menu auto-selects its first model). A tool that
+already has a valid model keeps it.
+
+- Stored next to the selections: `favorites` JSON `{ text, image, video }`
+  (lists of `modelId`, at most 20 each, normalized by
+  `normalizeModelFavorites()`, unknown/cross-category ids dropped on save).
+  A PUT without `favorites` (an older client) keeps the saved ones.
+- Favorites are a subset of the models that are on: switching a model off
+  takes its star away (in the store, in the same save); starring a model
+  that is off switches it on. "Show all models" keeps the favorites (PUT);
+  with no favorites either, the row is deleted.
+- Favorites are set in Settings only: a star button inside a menu option
+  would nest interactive controls in a `role="option"`, which assistive
+  technology can't use (axe `nested-interactive`).
+- `favoritesFirst()` (`lib/model-preferences.ts`) orders the menu after
+  `applyModelSelections()`; each part keeps catalog order.
+
+### Model tips
+
+Each model in the menu (and in Settings → AI models) says what it is **best
+for** — "Best for fast results and long documents" — and badges mark the
+models that stand out in that list. `lib/model-tips.ts` (pure) +
+`hooks/use-model-tips.ts` (translated text):
+
+- **Best for** comes from data the catalog already has, so it stays right as
+  models change: the tags the provider sync infers (`fast`, `high-quality` /
+  `premium`, `long-context`, `multilingual`, `cheap`, `image-editing`,
+  `image-to-video`, `text-to-video`, `long-form`) and `supportsVision` (text
+  models: reading images; video models: animating an image). At most two uses,
+  most telling first (`MODEL_USES` order), joined with `Intl.ListFormat` in
+  the UI language; no known tag → the category's everyday use.
+- **Badges** compare the models of the list: **Lowest cost** (lowest
+  `creditCost`, ties included) and **Top quality** (tagged `high-quality` /
+  `premium`). A badge is only shown when it tells models apart (not every
+  model costs the same / not every model is tagged). When both appear, the
+  menu opens with a one-line tip: top quality for final content, lowest cost
+  for drafts and tests.
+- The option's tooltip is the model's `description` when it has one.
+
+### Tests
+
+- shared-types: categories, task type mapping, `normalizeModelSelections`.
+- API (vitest): service (default, normalization, unknown/cross-category ids
+  dropped, row removed when nothing is customized, reset), DTO through the
+  global `ValidationPipe`, controller path/guard.
+- Web (vitest + RTL): pure rules (`lib/__tests__/model-preferences.spec.ts`),
+  store (one shared load, refresh, user switch, offline, optimistic saves,
+  serial queue, revert, reset), model tips (`lib/__tests__/model-tips.spec.ts`:
+  uses from tags/vision, badges only when they tell models apart),
+  `ProviderSelect` (only the user's models, waits for them, per-category
+  filter, switching, fallback hint, Settings link, tips, badges, menu tip,
+  description tooltip, Spanish) and
+  the Settings card (categories, toggles, save, keep one, back to all, select all,
+  reset, errors, search).
+
+---
+
 ## 3. Tool Registry System
 
 ### Architecture
@@ -1140,6 +1272,7 @@ The `AIController` exposes DB-driven provider metadata:
 - **`Provider` model** — Metadata de proveedores IA (slug, name, model, tier, costPerCredit, isActive, supportedTasks, config)
 - **`GeneratedImage.providerId`** — Relación con `Provider`; `isProModel` se deriva del tier del proveedor
 - **`DashboardLayout`** — One row per user (`userId` unique): `widgets` JSON `[{ id, visible }]` in display order; no row = default dashboard (§2f). Migration `20261126000000_add_dashboard_layout`
+- **`UserModelPreferences`** — One row per user (`userId` unique): `selections` JSON `{ text, image, video }`, each a list of `ModelMetadata.modelId` or `null` (all active models), and `favorites` JSON `{ text, image, video }` (model ids listed first in the menu); no row = every model in every tool, no favorites (§2g). Migrations `20261202000000_add_user_model_preferences`, `20261203000000_add_model_favorites`
 - **`VoiceConversation` / `VoiceMessage`** — Robotina's conversations (§14g): title, last language, model; messages with language, `spoken`, Aura-2 `voice`, `audioMs`, `creditsCharged`, `interrupted`. Text only — audio is streamed, never stored. Migration `20261127000000_add_voice_assistant`
 - **`VoiceSettings`** — One `global` row (Admin → Voice, §14h): Deepgram STT model, `sttCreditsPerSecond`, `ttsCreditsPerSecond`, `ttsVoices` JSON `{ en|es|pt: { model, voice } }`, `updatedById`. Created with the defaults (Nova-3, 1 cr/s; Andromeda, Celeste, Bianca on Aura-2, 2 cr/s). Migration `20261129000000_add_voice_settings`; `freeTierMinutes` (null = no limit) and `freeTierPeriod` (`monthly` | `lifetime`) in `20261130000000_add_voice_free_tier`
 - **`VoiceUsage`** — Seconds of voice with Robotina per Free user (`userId` + `period` unique: the UTC month `"2026-11"` and `"all"`), checked against the Free plan limit (§14h). Migration `20261130000000_add_voice_free_tier`
@@ -1204,6 +1337,9 @@ GET    /api/v1/user/dashboard-layout          # Dashboard widgets {widgets:[{id,
 GET    /api/v1/user/assets/engagement         # Likes & views: totals + most liked assets with still previews (§2f)
 PUT    /api/v1/user/dashboard-layout          # Save order + visibility (normalized)
 DELETE /api/v1/user/dashboard-layout          # Back to the default dashboard
+GET    /api/v1/user/model-preferences         # Models in the tools' menu {selections, favorites, updatedAt} (§2g)
+PUT    /api/v1/user/model-preferences         # Save {selections, favorites?} (null = all models; unknown ids dropped)
+DELETE /api/v1/user/model-preferences         # Every category back to all models, no favorites
 
 GET    /api/v1/credits/balance       # Get balance (balance = currentCredits, plan)
 GET    /api/v1/credits/marketing-events  # Marketing events for user
