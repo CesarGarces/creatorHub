@@ -47,6 +47,92 @@ describe("community-bot wire contract", () => {
   });
 });
 
+/**
+ * Support chat: the API publishes these channels and the web app and admin
+ * panel listen to these Socket.IO events — a rename on one side only would
+ * silently stop live chat.
+ */
+describe("support chat wire contract", () => {
+  it("pins the Redis pub/sub channel names", () => {
+    expect(types.SUPPORT_TICKET_CREATED_EVENT).toBe("support.ticket.created");
+    expect(types.SUPPORT_MESSAGE_CREATED_EVENT).toBe("support.message.created");
+    expect(types.SUPPORT_TICKET_UPDATED_EVENT).toBe("support.ticket.updated");
+  });
+
+  it("pins the Socket.IO event names", () => {
+    expect(types.SUPPORT_WS_EVENTS).toEqual({
+      ticketCreated: "support:ticket_created",
+      message: "support:message",
+      ticketUpdated: "support:ticket_updated",
+    });
+  });
+
+  it("never reuses a community-bot or credit channel name", () => {
+    const names = [
+      types.SUPPORT_TICKET_CREATED_EVENT,
+      types.SUPPORT_MESSAGE_CREATED_EVENT,
+      types.SUPPORT_TICKET_UPDATED_EVENT,
+      types.COMMUNITY_CHANNEL_STATUS_EVENT,
+      types.COMMUNITY_MESSAGE_RECEIVED_EVENT,
+      types.COMMUNITY_REPLY_SENT_EVENT,
+      types.COMMUNITY_REPLY_SKIPPED_EVENT,
+      types.CREDIT_STATE_REACHED_CHANNEL,
+    ];
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("offers the three categories in the order the user sees them", () => {
+    expect(types.SUPPORT_CATEGORIES).toEqual([
+      "PLATFORM_USAGE",
+      "PAYMENTS_CREDITS",
+      "TECHNICAL_ISSUE",
+    ]);
+    for (const category of types.SUPPORT_CATEGORIES) {
+      expect(types.isSupportCategory(category)).toBe(true);
+    }
+    for (const bad of ["BILLING", "platform_usage", "", null, 1, undefined]) {
+      expect(types.isSupportCategory(bad)).toBe(false);
+    }
+  });
+
+  it("knows the ticket statuses and which ones are still in the queue", () => {
+    expect(types.SUPPORT_TICKET_STATUSES).toEqual([
+      "OPEN",
+      "IN_PROGRESS",
+      "CLOSED",
+    ]);
+    expect(types.ACTIVE_SUPPORT_TICKET_STATUSES).toEqual([
+      "OPEN",
+      "IN_PROGRESS",
+    ]);
+    expect(types.isSupportTicketStatus("CLOSED")).toBe(true);
+    expect(types.isSupportTicketStatus("RESOLVED")).toBe(false);
+  });
+
+  it("formats the support ID admins click in the queue", () => {
+    expect(types.formatSupportTicketId(1)).toBe("SUP-0001");
+    expect(types.formatSupportTicketId(42)).toBe("SUP-0042");
+    expect(types.formatSupportTicketId(123456)).toBe("SUP-123456");
+    expect(types.formatSupportTicketId(-3)).toBe("SUP-0000");
+  });
+
+  it("builds a one-line preview of a message", () => {
+    expect(
+      types.supportMessagePreview("  My card\n\nwas   charged twice "),
+    ).toBe("My card was charged twice");
+    const long = "word ".repeat(100);
+    const preview = types.supportMessagePreview(long, 20);
+    expect(preview.length).toBeLessThanOrEqual(20);
+    expect(preview.endsWith("…")).toBe(true);
+    expect(types.supportMessagePreview("x".repeat(280))).toHaveLength(280);
+  });
+
+  it("limits messages and open requests per user", () => {
+    expect(types.SUPPORT_MESSAGE_MAX_LENGTH).toBe(4000);
+    expect(types.MAX_ACTIVE_SUPPORT_TICKETS).toBe(3);
+  });
+});
+
 describe("speech-to-text limits", () => {
   it("keeps sessions to 3 minutes, requiring 5 credits to start", () => {
     expect(types.MAX_STT_SESSION_MS).toBe(180_000);

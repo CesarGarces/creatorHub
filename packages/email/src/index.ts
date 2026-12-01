@@ -16,4 +16,5 @@ export type {
   CreditStateEmailContent,
   CreditStateEmailVariables,
   RenderedEmail,
+  SupportRequestAdminEmailData,
 } from "./interfaces/email.types";

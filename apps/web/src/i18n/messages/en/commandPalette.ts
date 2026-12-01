@@ -37,5 +37,6 @@ export const commandPalette = {
     credits: { label: "Credits", description: "Manage your credits" },
     history: { label: "History", description: "View generation history" },
     settings: { label: "Settings", description: "App settings" },
+    support: { label: "Support", description: "Chat with our team" },
   },
 };

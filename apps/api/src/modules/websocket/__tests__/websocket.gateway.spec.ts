@@ -12,7 +12,7 @@ import {
   DEFAULT_VOICE_SETTINGS,
   voiceCredits,
 } from "@creator-hub/shared-types";
-import { AppGateway } from "../websocket.gateway";
+import { ADMINS_ROOM, AppGateway } from "../websocket.gateway";
 
 /** Free plan minutes with Robotina (default: unlimited). */
 function allowanceOf(remainingSeconds: number | null = null) {
@@ -115,6 +115,52 @@ describe("AppGateway - WebSocket Auth & Refresh Token Unit Tests", () => {
     );
     expect(mockSocket.join).toHaveBeenCalledWith("usr_creator_99");
     expect(mockSocket.disconnect).not.toHaveBeenCalled();
+  });
+
+  it("only admins join the admins room (role read from the database)", async () => {
+    mockSocket.handshake.auth = { token: "valid_access_token" };
+    mockJwtService.verifyAsync.mockResolvedValue({
+      sub: "usr_creator_99",
+      // A forged "ADMIN" claim is ignored: the DB says USER.
+      role: "ADMIN",
+    });
+
+    await gateway.handleConnection(mockSocket as any);
+    expect(mockSocket.join).toHaveBeenCalledWith("usr_creator_99");
+    expect(mockSocket.join).not.toHaveBeenCalledWith(ADMINS_ROOM);
+
+    (prisma.user as any).findUnique.mockResolvedValue({
+      id: "usr_admin_1",
+      email: "admin@example.com",
+      role: "ADMIN",
+      isActive: true,
+    });
+    const adminSocket = { ...mockSocket, data: {}, join: vi.fn() };
+    await gateway.handleConnection(adminSocket as any);
+    expect(adminSocket.join).toHaveBeenCalledWith("usr_admin_1");
+    expect(adminSocket.join).toHaveBeenCalledWith(ADMINS_ROOM);
+  });
+
+  it("emits to one user's room, the admins room, or both at once", () => {
+    const emit = vi.fn();
+    const to = vi.fn(() => ({ emit }));
+    gateway.server = { to } as any;
+
+    gateway.emitToUser("usr_1", "support:message", { a: 1 });
+    gateway.emitToAdmins("support:ticket_created", { b: 2 });
+    gateway.emitToUserAndAdmins("usr_1", "support:ticket_updated", { c: 3 });
+
+    expect(to.mock.calls).toEqual([
+      ["usr_1"],
+      [ADMINS_ROOM],
+      // One emit to both rooms: a socket in both gets it once.
+      [["usr_1", ADMINS_ROOM]],
+    ]);
+    expect(emit.mock.calls).toEqual([
+      ["support:message", { a: 1 }],
+      ["support:ticket_created", { b: 2 }],
+      ["support:ticket_updated", { c: 3 }],
+    ]);
   });
 
   it("emite auth:refreshed y permite conexión si el Access Token expiró pero el Refresh Token es válido", async () => {

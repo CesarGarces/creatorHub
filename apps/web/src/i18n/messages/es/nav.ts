@@ -11,6 +11,7 @@ export const nav: Messages["nav"] = {
   communityBot: "Bot de comunidad",
   credits: "Créditos",
   settings: "Configuración",
+  support: "Soporte",
   sections: {
     dashboard: "Panel",
     workspace: "Espacio de trabajo",

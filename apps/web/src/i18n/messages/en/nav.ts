@@ -9,6 +9,7 @@ export const nav = {
   communityBot: "Community Bot",
   credits: "Credits",
   settings: "Settings",
+  support: "Support",
   sections: {
     dashboard: "Dashboard",
     workspace: "Workspace",

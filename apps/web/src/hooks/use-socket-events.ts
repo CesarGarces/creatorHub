@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { getClientLocale, t } from "@/i18n/runtime";
 import {
   parseSessionReminder,
@@ -15,7 +15,14 @@ import { useTranslatorStore } from "@/store/translator.store";
 import { useVideoStore } from "@/store/video.store";
 import { useCreditsStore } from "@/store/credits.store";
 import { connectSocket } from "@/lib/socket";
-import type { ToolJobUpdatePayload } from "@creator-hub/shared-types";
+import { useSupportStore } from "@/store/support.store";
+import {
+  SUPPORT_WS_EVENTS,
+  formatSupportTicketId,
+  supportMessagePreview,
+  type SupportMessageCreatedEvent,
+  type ToolJobUpdatePayload,
+} from "@creator-hub/shared-types";
 
 interface UseSocketEventsOptions {
   onNotificationNew?: (notification: any) => void;
@@ -45,6 +52,9 @@ export function useSocketEvents(options: UseSocketEventsOptions = {}) {
   const router = useRouter();
   const routerRef = useRef(router);
   routerRef.current = router;
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
 
   useEffect(() => {
     const socket = connectSocket();
@@ -148,6 +158,29 @@ export function useSocketEvents(options: UseSocketEventsOptions = {}) {
           toast.error(localizeError(data.message));
           useTranslatorStore.getState().setListening(false);
         }
+      });
+
+      // Support answered while the user is elsewhere in the app (the
+      // Support page shows its own notices).
+      on(SUPPORT_WS_EVENTS.message, (event: SupportMessageCreatedEvent) => {
+        if (event?.message?.senderRole !== "ADMIN") return;
+        if (pathnameRef.current?.startsWith("/support")) return;
+        toast.info(
+          t("support.toasts.newReply", {
+            id: formatSupportTicketId(event.number),
+          }),
+          {
+            description: supportMessagePreview(event.message.content, 120),
+            duration: 15_000,
+            action: {
+              label: t("support.toasts.open"),
+              onClick: () => {
+                void useSupportStore.getState().openTicket(event.ticketId);
+                routerRef.current.push("/support");
+              },
+            },
+          },
+        );
       });
 
       on("notification:new", (notification: any) => {

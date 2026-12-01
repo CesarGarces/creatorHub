@@ -28,6 +28,30 @@ describe("localizeError", () => {
     ).toBe("Espera 42 segundos antes de solicitar un nuevo código");
   });
 
+  it("translates the support chat's errors", () => {
+    expect(
+      localizeError(
+        new ApiError(
+          409,
+          "You already have 3 open support requests. Please continue in one of them.",
+        ),
+      ),
+    ).toBe("Ya tienes 3 solicitudes abiertas. Continúa en una de ellas.");
+    expect(
+      localizeError(
+        new ApiError(
+          409,
+          "This support request is closed. Start a new one to keep chatting.",
+        ),
+      ),
+    ).toBe(
+      "Esta solicitud está cerrada. Crea una nueva para seguir conversando.",
+    );
+    expect(localizeError(new ApiError(404, "Support request not found"))).toBe(
+      localizeError(new ApiError(404, "Conversation not found")),
+    );
+  });
+
   it("maps rate limiting by status code", () => {
     expect(localizeError(new ApiError(429, "ThrottlerException"))).toBe(
       "Demasiados intentos. Espera un momento e inténtalo de nuevo.",

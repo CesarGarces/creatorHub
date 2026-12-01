@@ -54,5 +54,6 @@ export const commandPalette: Messages["commandPalette"] = {
       label: "Configurações",
       description: "Configurações do aplicativo",
     },
+    support: { label: "Suporte", description: "Converse com a nossa equipe" },
   },
 };

@@ -1,7 +1,10 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { EmailProvider } from "./email-provider.interface";
 import { renderTemplate } from "./templates/template.helper";
-import { buildCreditStateContent } from "./credit-state-content";
+import {
+  buildCreditStateContent,
+  isSafeEmailUrl,
+} from "./credit-state-content";
 import type {
   VerificationEmailData,
   PasswordResetEmailData,
@@ -10,6 +13,7 @@ import type {
   CreditStateEmailContent,
   CreditStateEmailVariables,
   RenderedEmail,
+  SupportRequestAdminEmailData,
 } from "./interfaces/email.types";
 
 @Injectable()
@@ -148,6 +152,40 @@ export class EmailService {
 
     if (!result.success) {
       this.logger.error(`Credit state email failed for ${to}`, {
+        error: result.error,
+      });
+    }
+
+    return { success: result.success, subject, error: result.error };
+  }
+
+  /**
+   * Tells an admin that a user opened a support request. Every value is
+   * HTML-escaped by the template; the subject only carries server-built
+   * values (support ID and category label), never user text.
+   */
+  async sendSupportRequestAdminEmail(
+    to: string,
+    data: SupportRequestAdminEmailData,
+  ): Promise<{ success: boolean; subject: string; error?: string }> {
+    const subject = `New support request ${data.supportId} — ${data.categoryLabel}`;
+    const html = renderTemplate("support-request", {
+      supportId: data.supportId,
+      categoryLabel: data.categoryLabel,
+      userEmail: data.userEmail,
+      userName: data.userName || undefined,
+      preview: data.preview || undefined,
+      ticketUrl:
+        data.ticketUrl && isSafeEmailUrl(data.ticketUrl)
+          ? data.ticketUrl
+          : undefined,
+      adminName: data.adminName || undefined,
+    });
+
+    const result = await this.provider.send({ to, subject, html });
+
+    if (!result.success) {
+      this.logger.error(`Support request email failed for ${to}`, {
         error: result.error,
       });
     }

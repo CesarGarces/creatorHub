@@ -109,6 +109,9 @@ model User {
   videoAnalyses          VideoAnalysis[]
   voiceConversations     VoiceConversation[]
   voiceUsage             VoiceUsage[]
+  supportTickets         SupportTicket[]  @relation("SupportTicketUser")
+  assignedSupportTickets SupportTicket[]  @relation("SupportTicketAssignee")
+  supportMessages        SupportMessage[] @relation("SupportMessageSender")
 }
 
 model Account {
@@ -1282,4 +1285,63 @@ model VoiceUsage {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, period])
+}
+
+// ─── Support chat (web → Support, Admin → Support) ─────────────────────────
+// A user picks a category and chats with the admins. Every new request
+// emails all admins once (adminsNotifiedAt is the exactly-once claim: the
+// Redis event reaches every API replica). See ARCHITECTURE.md §14i.
+
+enum SupportCategory {
+  PLATFORM_USAGE
+  PAYMENTS_CREDITS
+  TECHNICAL_ISSUE
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  CLOSED
+}
+
+enum SupportSenderRole {
+  USER
+  ADMIN
+}
+
+model SupportTicket {
+  id               String              @id @default(cuid())
+  /// Support ID shown in the admin queue ("SUP-0042").
+  number           Int                 @unique @default(autoincrement())
+  userId           String
+  category         SupportCategory
+  status           SupportTicketStatus @default(OPEN)
+  /// First admin who answered (null while waiting in the queue).
+  assignedAdminId  String?
+  /// Set by the API replica that emailed the admins about the new request.
+  adminsNotifiedAt DateTime?
+  lastMessageAt    DateTime            @default(now())
+  closedAt         DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  user             User                @relation("SupportTicketUser", fields: [userId], references: [id], onDelete: Cascade)
+  assignedAdmin    User?               @relation("SupportTicketAssignee", fields: [assignedAdminId], references: [id], onDelete: SetNull)
+  messages         SupportMessage[]
+
+  @@index([status, createdAt])
+  @@index([userId, lastMessageAt])
+}
+
+model SupportMessage {
+  id         String            @id @default(cuid())
+  ticketId   String
+  /// Null once the sender's account is deleted (the message stays).
+  senderId   String?
+  senderRole SupportSenderRole
+  content    String            @db.Text
+  createdAt  DateTime          @default(now())
+  ticket     SupportTicket     @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender     User?             @relation("SupportMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
 }

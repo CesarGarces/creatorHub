@@ -103,4 +103,65 @@ describe("useSocketEvents listeners", () => {
       "You ran out of credits — the recording stopped",
     );
   });
+
+  describe("support replies", () => {
+    const reply = (senderRole: "ADMIN" | "USER") => ({
+      ticketId: "t1",
+      number: 42,
+      userId: "u1",
+      status: "IN_PROGRESS",
+      message: {
+        id: "m2",
+        ticketId: "t1",
+        senderRole,
+        senderName: "Laura",
+        content: "We refunded   your\npurchase",
+        createdAt: "2026-12-04T10:05:00.000Z",
+      },
+    });
+
+    it("tells the user support answered, wherever they are in the app", async () => {
+      const { toast } = await import("sonner");
+      const { navigationState, routerMock } =
+        await import("./mocks/next-navigation");
+      const { useSupportStore } = await import("@/store/support.store");
+      const openTicket = vi.fn(async () => undefined);
+      useSupportStore.setState({ openTicket });
+      navigationState.pathname = "/tools/content-planner";
+      render(<Harness />);
+
+      fakeSocket.emit("support:message", reply("ADMIN"));
+
+      expect(toast.info).toHaveBeenCalledWith(
+        "New reply from support on SUP-0042",
+        expect.objectContaining({
+          description: "We refunded your purchase",
+        }),
+      );
+      const options = vi.mocked(toast.info).mock.calls.at(-1)![1] as {
+        action: { label: string; onClick: () => void };
+      };
+      expect(options.action.label).toBe("Open");
+      options.action.onClick();
+      expect(openTicket).toHaveBeenCalledWith("t1");
+      expect(routerMock.push).toHaveBeenCalledWith("/support");
+    });
+
+    it("stays quiet on the Support page (it shows replies itself) and for the user's own messages", async () => {
+      const { toast } = await import("sonner");
+      const { navigationState } = await import("./mocks/next-navigation");
+      vi.mocked(toast.info).mockClear();
+
+      navigationState.pathname = "/dashboard";
+      const view = render(<Harness />);
+      fakeSocket.emit("support:message", reply("USER"));
+      view.unmount();
+
+      navigationState.pathname = "/support";
+      render(<Harness />);
+      fakeSocket.emit("support:message", reply("ADMIN"));
+
+      expect(toast.info).not.toHaveBeenCalled();
+    });
+  });
 });

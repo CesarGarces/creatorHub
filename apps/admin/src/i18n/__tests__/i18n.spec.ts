@@ -69,6 +69,17 @@ describe("localizeError", () => {
     );
   });
 
+  it("translates the support chat's errors", () => {
+    expect(
+      localizeError(
+        apiError("This support request is closed. Reopen it to reply."),
+      ),
+    ).toBe("Esta solicitud está cerrada. Reábrela para responder.");
+    expect(localizeError(apiError("Support request not found"))).toBe(
+      "No se encontró el elemento",
+    );
+  });
+
   it("uses the first validation message and keeps unknown ones", () => {
     expect(localizeError(apiError(["slug must be a string"]))).toBe(
       "slug must be a string",

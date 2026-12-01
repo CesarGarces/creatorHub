@@ -53,6 +53,22 @@ export interface CreditStateEmailVariables {
   purchaseUrl: string;
 }
 
+/** "New support request" email sent to every admin (support chat). */
+export interface SupportRequestAdminEmailData {
+  /** "SUP-0042" */
+  supportId: string;
+  /** Human label of the category the user picked. */
+  categoryLabel: string;
+  userEmail: string;
+  userName?: string | null;
+  /** One-line start of the user's first message. */
+  preview?: string;
+  /** Admin panel link to the chat (dropped unless http/https). */
+  ticketUrl?: string | null;
+  /** Greets the recipient admin by name. */
+  adminName?: string | null;
+}
+
 export interface RenderedEmail {
   subject: string;
   html: string;

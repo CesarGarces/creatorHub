@@ -213,6 +213,44 @@ export const CHAT_SESSIONS = [
 ];
 
 /** Every API call the signed-in pages make, with representative data. */
+/** Web → Support: the user's requests (one answered by support). */
+export const SUPPORT_TICKET = {
+  id: "st-1",
+  number: 42,
+  supportId: "SUP-0042",
+  category: "PAYMENTS_CREDITS",
+  status: "IN_PROGRESS",
+  createdAt: hoursAgo(3),
+  updatedAt: hoursAgo(1),
+  lastMessageAt: hoursAgo(1),
+  closedAt: null,
+  messageCount: 2,
+  lastMessage: {
+    senderRole: "ADMIN",
+    preview: "Thanks Ana — the credits are on their way.",
+    createdAt: hoursAgo(1),
+  },
+  awaitingReply: false,
+  messages: [
+    {
+      id: "sm-1",
+      ticketId: "st-1",
+      senderRole: "USER",
+      senderName: "Ana Creator",
+      content: "I bought 1,000 credits but my balance still shows 40.",
+      createdAt: hoursAgo(3),
+    },
+    {
+      id: "sm-2",
+      ticketId: "st-1",
+      senderRole: "ADMIN",
+      senderName: "Laura",
+      content: "Thanks Ana — the credits are on their way.",
+      createdAt: hoursAgo(1),
+    },
+  ],
+};
+
 export const webPageRoutes: Record<string, unknown> = {
   ...webApiRoutes,
   "/chat/sessions": CHAT_SESSIONS,
@@ -378,6 +416,11 @@ export const webPageRoutes: Record<string, unknown> = {
       },
     ],
   },
+  "/support/tickets": {
+    success: true,
+    data: [{ ...SUPPORT_TICKET, messages: undefined }],
+  },
+  "/support/tickets/st-1": { success: true, data: SUPPORT_TICKET },
   "/community-bot/conversations": {
     data: [
       {
@@ -453,6 +496,7 @@ export const WEB_PAGES: PageSpec[] = [
   { path: "/community-bot", ready: h1("Community Bot") },
   { path: "/credits", ready: heading("Credit Plans") },
   { path: "/settings", ready: h1("Settings") },
+  { path: "/support", ready: h1("Support") },
 ];
 
 /** Public pages (no session needed). */

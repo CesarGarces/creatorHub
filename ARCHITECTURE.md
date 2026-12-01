@@ -29,6 +29,7 @@
     14f. [AI Video Analyzer & Smart Clipper](#14f-ai-video-analyzer--smart-clipper)
     14g. [Robotina — AI Voice Assistant](#14g-robotina--ai-voice-assistant)
     14h. [Voice Settings — Admin → Voice (STT & TTS)](#14h-voice-settings--admin--voice-stt--tts)
+    14i. [Support Chat — users ↔ admins](#14i-support-chat--users--admins)
 15. [Testing Strategy](#14-testing-strategy)
 16. [CI/CD Strategy](#14-cicd-strategy)
 17. [Scalability Roadmap](#15-scalability-roadmap)
@@ -117,6 +118,7 @@ creator-hub/
 │   │   │   │   ├── users/             # User CRUD
 │   │   │   │   ├── credit-emails/     # Emails per credit state (50, 0, ...)
 │   │   │   │   ├── voice/             # Voice (STT & TTS): Deepgram models, voices, prices/second
+│   │   │   │   ├── support/           # Support queue + chat with each user (§14i)
 │   │   │   │   └── login/             # Admin login
 │   │   │   ├── components/
 │   │   │   ├── lib/
@@ -138,7 +140,8 @@ creator-hub/
 │       │       ├── voice/          # GET /voice/pricing (prices/second, voice per language)
 │       │       ├── webhooks/       # Payment gateway webhooks
 │       │       ├── credit-emails/  # Credit state email listener (credit.state_reached)
-│       │       ├── websocket/      # WebSocket gateway + payment listener
+│       │       ├── websocket/      # WebSocket gateway (user rooms + admins room) + payment listener
+│       │       ├── support/        # Support chat: user + admin REST, listener (WS + admin email) (§14i)
 │       │       └── community-bot/  # Community bot REST + WS bridge
 │       ├── test/
 │       │   └── jest-e2e.json
@@ -1276,6 +1279,7 @@ The `AIController` exposes DB-driven provider metadata:
 - **`VoiceConversation` / `VoiceMessage`** — Robotina's conversations (§14g): title, last language, model; messages with language, `spoken`, Aura-2 `voice`, `audioMs`, `creditsCharged`, `interrupted`. Text only — audio is streamed, never stored. Migration `20261127000000_add_voice_assistant`
 - **`VoiceSettings`** — One `global` row (Admin → Voice, §14h): Deepgram STT model, `sttCreditsPerSecond`, `ttsCreditsPerSecond`, `ttsVoices` JSON `{ en|es|pt: { model, voice } }`, `updatedById`. Created with the defaults (Nova-3, 1 cr/s; Andromeda, Celeste, Bianca on Aura-2, 2 cr/s). Migration `20261129000000_add_voice_settings`; `freeTierMinutes` (null = no limit) and `freeTierPeriod` (`monthly` | `lifetime`) in `20261130000000_add_voice_free_tier`
 - **`VoiceUsage`** — Seconds of voice with Robotina per Free user (`userId` + `period` unique: the UTC month `"2026-11"` and `"all"`), checked against the Free plan limit (§14h). Migration `20261130000000_add_voice_free_tier`
+- **`SupportTicket` / `SupportMessage`** — Support chat (§14i): category, status (`OPEN` → `IN_PROGRESS` → `CLOSED`), support ID `number` (autoincrement, shown as `SUP-0042`), first answering admin, `adminsNotifiedAt` (exactly-once admin email); messages with `senderRole` USER/ADMIN. Migration `20261204000000_add_support_chat`
 - **Soft delete** — Users use `isActive: false` instead of `DELETE`
 
 ---
@@ -1384,6 +1388,16 @@ GET    /api/v1/admin/voice-settings          # STT model, TTS voices, prices/sec
 PUT    /api/v1/admin/voice-settings          # Save them (validated: voiceSettingsErrors)
 POST   /api/v1/admin/voice-settings/preview  # Hear a voice: { language, voice } → base64 audio (not billed)
 
+# Support chat (§14i)
+GET    /api/v1/support/tickets                     # The user's requests
+POST   /api/v1/support/tickets                     # { category, message } → open a request (5/hour)
+GET    /api/v1/support/tickets/:id                 # One own request with its messages
+POST   /api/v1/support/tickets/:id/messages        # { content }
+GET    /api/v1/admin/support/tickets               # Queue (status, category, page, limit) + counts per status
+GET    /api/v1/admin/support/tickets/:id           # Request + user + messages
+POST   /api/v1/admin/support/tickets/:id/messages  # Admin answer (first one: IN_PROGRESS + assigned)
+PUT    /api/v1/admin/support/tickets/:id/status    # Close / reopen
+
 # Voice (signed-in users)
 GET    /api/v1/voice/pricing         # Credits/second of voice input and speech, voice of each language, Free plan minutes
 GET    /api/v1/voice/allowance       # The user's Free plan minutes with Robotina (left, used up, resets at)
@@ -1448,6 +1462,9 @@ GET    /api/v1/voice/allowance       # The user's Free plan minutes with Robotin
 | `stt:transcript`             | AppGateway            | Frontend              | Live transcript          |
 | `stt:done`                   | AppGateway            | Frontend              | Session complete         |
 | `stt:error`                  | AppGateway            | Frontend              | Session error            |
+| `support.ticket.created`     | SupportService        | SupportListener → WS  | Queue + admin emails     |
+| `support.message.created`    | SupportService        | SupportListener → WS  | Live chat message        |
+| `support.ticket.updated`     | SupportService        | SupportListener → WS  | Status / assignee change |
 
 ### Event-Driven Flow Example — Thumbnail
 
@@ -1825,7 +1842,8 @@ AdminController
   ├── Users CRUD (soft delete via isActive)
   ├── AI Models (sync, config, "Add model" by hand, delete custom ones)
   ├── Voice (STT & TTS): Deepgram STT model, voice per language, prices/second, Free plan minutes (§14h)
-  └── Credit Emails CRUD (email per credit state, preview, test send, delivery log)
+  ├── Credit Emails CRUD (email per credit state, preview, test send, delivery log)
+  └── Support (AdminSupportController, same guards): queue, chat with the user, close/reopen (§14i)
 ```
 
 User credits are **editable** in admin. Soft delete prevents accidental data loss and preserves historical records.
@@ -4020,6 +4038,149 @@ buttons and Robotina (useVoicePricing → prices, voices; store.loadAllowance �
   failure, recording), gateway (refusal, cap, counting only Robotina and
   limited users), Robotina service (refusal before saving, speech budget,
   counting), controller (`error.code`), DTOs.
+
+---
+
+## 14i. Support Chat — users ↔ admins
+
+Users ask for help from the **Support** module of the web app (sidebar →
+Account, also in the ⌘K palette); admins answer from **Admin → Support**.
+
+```
+Web /support                                   Admin /support (queue) · /support/[id] (chat)
+  "Hi Ana! How can we help you?"                 tabs: Waiting & in progress · Waiting · In progress · Closed · All
+   1. Platform usage inquiries                   category filter · oldest first · "Awaiting reply"
+   2. Payment and credit-related issues          click a support ID (SUP-0042) → chat with the user
+   3. Platform bugs or technical problems        answer · close / reopen · "Live" while the socket is up
+  → pick one → write → the request is opened
+```
+
+### Flow (same event pattern as §7 / §8 / §14d)
+
+```
+POST /support/tickets {category, message}           (JwtAuthGuard, 5/hour)
+  └──► SupportService.createTicket()
+          ├──► ≤ MAX_ACTIVE_SUPPORT_TICKETS (3) open requests per user, else 409
+          ├──► SupportTicket + first SupportMessage (one write)
+          └──► Redis "support.ticket.created" (DomainEventPublisher)
+                  └──► SupportListenerService  (every API replica)
+                          ├──► AppGateway.emitToAdmins("support:ticket_created")
+                          └──► SupportAdminNotifierService
+                                  ├──► claim: UPDATE … SET adminsNotifiedAt WHERE adminsNotifiedAt IS NULL
+                                  └──► one email per active ADMIN (support-request.hbs:
+                                       support ID, category, user, first lines, link to the chat)
+
+POST /support/tickets/:id/messages · POST /admin/support/tickets/:id/messages · PUT …/status
+  └──► SupportService ──► Redis "support.message.created" / "support.ticket.updated"
+          └──► SupportListenerService ──► AppGateway.emitToUserAndAdmins(ticket.userId, …)
+                  ├──► web: Support page (live thread) or a toast anywhere else ("New reply from support")
+                  └──► admin: queue refetch · open chat updated in place · toast on other pages
+```
+
+| Decision                                        | Rationale                                                                                                                                                                                                                  |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ticket created with the **first message**       | Choosing a category starts the chat; the request exists (and admins are emailed) once the user has said something — no empty requests in the queue.                                                                        |
+| Redis event, not a direct `emit` in the request | The user's and admins' sockets can live on other API replicas; every replica gets the event and pushes to its own sockets (same as `payment:success`).                                                                     |
+| **One** subscriber per support channel          | `RedisEventSubscriber` keeps one handler per channel (a 2nd `subscribe` replaces the 1st), so `SupportListenerService` dispatches both the WebSocket push and the email.                                                   |
+| Email exactly once                              | Every replica receives `support.ticket.created`; the atomic `adminsNotifiedAt` claim lets exactly one send (idea of `CreditEmailLog.dedupeKey`). One failing address doesn't stop the others (`Promise.allSettled`).       |
+| `admins` Socket.IO room                         | `AppGateway` joins sockets whose **DB role** is ADMIN to `role:admins` at connect (a forged JWT claim is ignored). `emitToUserAndAdmins` emits to both rooms at once: Socket.IO delivers once to a socket in both.         |
+| Request events never reach regular users        | `support:ticket_created` carries the user's email: admins room only. Messages and status changes go to the ticket's owner room + admins.                                                                                   |
+| First admin answer takes the request            | `OPEN → IN_PROGRESS` and `assignedAdminId` = that admin (later answers keep it). Closed requests accept no messages (409); admins reopen, users start a new request.                                                       |
+| Abuse bounds                                    | Each new request emails every admin: `@Throttle` 5/hour on creation, 30/min on messages, 3 open requests per user, 4,000 characters per message (DTO trims; blank = 400).                                                  |
+| Redis down                                      | Writes still succeed (publishing is logged, never thrown); the apps reload over REST (queue and chat also refetch every 30 s). The email of a request opened during the outage is not sent (no retry queue — known limit). |
+
+### Domain events (Redis) and WebSocket events
+
+| Redis channel             | Published by                   | WS event                 | Sent to               |
+| ------------------------- | ------------------------------ | ------------------------ | --------------------- |
+| `support.ticket.created`  | `SupportService.createTicket`  | `support:ticket_created` | admins (+ email)      |
+| `support.message.created` | user / admin message           | `support:message`        | ticket's user, admins |
+| `support.ticket.updated`  | first admin answer, close/open | `support:ticket_updated` | ticket's user, admins |
+
+Names, payloads (`SupportTicketCreatedEvent`, `SupportMessageCreatedEvent`,
+`SupportTicketUpdatedEvent`) and the REST read models live in
+`packages/shared-types/src/support.types.ts`; dates travel as ISO strings.
+
+### Data model
+
+```prisma
+enum SupportCategory     { PLATFORM_USAGE  PAYMENTS_CREDITS  TECHNICAL_ISSUE }
+enum SupportTicketStatus { OPEN  IN_PROGRESS  CLOSED }
+enum SupportSenderRole   { USER  ADMIN }
+
+model SupportTicket {
+  id               String   @id @default(cuid())
+  number           Int      @unique @default(autoincrement())  // support ID: SUP-0042
+  userId           String                                       // onDelete: Cascade
+  category         SupportCategory
+  status           SupportTicketStatus @default(OPEN)
+  assignedAdminId  String?                                      // first admin who answered (SetNull)
+  adminsNotifiedAt DateTime?                                    // exactly-once email claim
+  lastMessageAt    DateTime @default(now())
+  closedAt         DateTime?
+  messages         SupportMessage[]
+  @@index([status, createdAt])  @@index([userId, lastMessageAt])
+}
+
+model SupportMessage {
+  id         String  @id @default(cuid())
+  ticketId   String                                            // onDelete: Cascade
+  senderId   String?                                           // SetNull: the message stays
+  senderRole SupportSenderRole
+  content    String  @db.Text
+  @@index([ticketId, createdAt])
+}
+```
+
+Migration `20261204000000_add_support_chat` (additive: 3 enums, 2 tables,
+indexes, foreign keys).
+
+### API endpoints
+
+```
+GET    /api/v1/support/tickets                      # The user's requests (last conversation first)
+POST   /api/v1/support/tickets                      # { category, message } → the request with its first message
+GET    /api/v1/support/tickets/:id                  # One of the user's requests with its messages (others: 404)
+POST   /api/v1/support/tickets/:id/messages         # { content } (closed: 409)
+
+GET    /api/v1/admin/support/tickets                # Queue: ?status=active|OPEN|IN_PROGRESS|CLOSED|all&category&page&limit → { data, meta, counts }
+GET    /api/v1/admin/support/tickets/:id            # Request + user + assignee + messages
+POST   /api/v1/admin/support/tickets/:id/messages   # Answer as the signed-in admin
+PUT    /api/v1/admin/support/tickets/:id/status     # { status } close / reopen (same status: no-op)
+```
+
+User routes answer `{ success, data }` (like the community bot); admin
+routes answer the object, like the rest of `/admin`.
+
+### Package structure
+
+```
+packages/shared-types/src/support.types.ts   categories, statuses, limits, SUP-#### format, channels, WS names, payloads
+packages/email/src/templates/support-request.hbs   + EmailService.sendSupportRequestAdminEmail()
+apps/api/src/modules/support/
+├── support.module.ts
+├── support.controller.ts            # /support (user)
+├── admin-support.controller.ts      # /admin/support (JwtAuthGuard + AdminGuard)
+├── support.service.ts               # writes + publishes events
+├── support-listener.service.ts      # the only subscriber of support.* → WS + email
+├── support-admin-notifier.service.ts# exactly-once admin email
+├── support-categories.ts            # English category names (emails)
+└── dto/support.dto.ts
+apps/web/src/  app/(authed)/support/page.tsx · components/support/* · store/support.store.ts
+               hooks/use-socket-events.ts (reply toast off the Support page) · i18n/messages/*/support.ts
+apps/admin/src/ app/(dashboard)/support/{page,[id]/page}.tsx · lib/support.ts (pure) · lib/socket.ts
+                hooks/use-support-events.ts · components/support-notifier.tsx (toast on other pages)
+```
+
+### Tests
+
+- **shared-types** — channel / WS names pinned, categories in UI order, statuses, support ID format, previews, limits.
+- **email** — subject and body (support ID, category, user), HTML-escaping of user text, unsafe links dropped, provider failures.
+- **API (unit)** — `SupportService` (create + event, open-request cap, Redis down, ownership 404, closed 409, OPEN → IN_PROGRESS + assignment, close/reopen/no-op, queue filters, order, counts), notifier (all active admins, atomic claim, partial failures, `ADMIN_URL` / no localhost link in production), listener (one subscription per channel, rooms, malformed events, nothing escapes), DTOs, controllers (guards, throttling, HTTP routes: users get 403 on `/admin/support`), gateway (`role:admins` from the DB role, multi-room emit).
+- **API (integration, real PostgreSQL)** — `test/support-chat.integration.test.ts`: request → queue + one email per active admin (not inactive admins) → answers both ways → close; 5 replicas → still one email; privacy between users; open-request cap. Skipped without `DATABASE_URL`.
+- **web** — store (create, live merge without duplicates, ordering, close, errors), components (greeting + 3 categories, composer enabled after picking, Enter / Shift+Enter, conversation, closed state, list), page (live replies, toasts, own listeners removed), global reply toast, sidebar link, localized API errors.
+- **admin** — `lib/support.ts` (queue URL, tab counts, idempotent live merge, close/reopen), `lib/socket.ts` (token, origin, auth error, logout), dictionaries and errors.
+- **E2E** — `admin.support.spec.ts` (queue → click the support ID → reply → live user message → close; a new request appears live and is toasted on other pages) and `web.support.spec.ts` (how can we help → category → first message → live reply; sidebar), with a Socket.IO stand-in (`fixtures/live-socket.ts`) pushing real frames. `/support` and `/support/st-1` are in `ADMIN_PAGES` / `WEB_PAGES`, so the a11y, Web Vitals and responsive gates cover them.
 
 ---
 

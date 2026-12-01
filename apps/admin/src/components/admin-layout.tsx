@@ -6,6 +6,7 @@ import { Menu } from "lucide-react";
 import { cn } from "@creator-hub/ui";
 import { ADMIN_SIDEBAR_ID, Sidebar } from "./sidebar";
 import { useI18n } from "@/i18n/i18n-provider";
+import { SupportNotifier } from "./support-notifier";
 
 /**
  * Admin shell, mobile-first: below `lg` a sticky top bar opens the
@@ -33,6 +34,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-bg">
       <Sidebar mobileOpen={navOpen} onMobileClose={() => setNavOpen(false)} />
+      <SupportNotifier />
 
       {/* Drawer backdrop (below lg). */}
       <div

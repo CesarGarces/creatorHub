@@ -21,6 +21,7 @@ import { providerSelect } from "./providerSelect";
 import { scriptWriter } from "./scriptWriter";
 import { settings } from "./settings";
 import { share } from "./share";
+import { support } from "./support";
 import { thumbnail } from "./thumbnail";
 import { toolCatalog } from "./toolCatalog";
 import { toolShared } from "./toolShared";
@@ -59,6 +60,7 @@ export const en = {
   scriptWriter,
   settings,
   share,
+  support,
   thumbnail,
   toolCatalog,
   toolShared,

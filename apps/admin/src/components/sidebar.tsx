@@ -14,12 +14,14 @@ import {
   BrainCircuit,
   Mail,
   AudioLines,
+  LifeBuoy,
   X,
 } from "lucide-react";
 import { cn } from "@creator-hub/ui";
 import { useI18n } from "@/i18n/i18n-provider";
 import type { TranslationKey } from "@/i18n/translate";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { disconnectAdminSocket } from "@/lib/socket";
 
 /** Shared with the mobile top bar's menu button (`aria-controls`). */
 export const ADMIN_SIDEBAR_ID = "admin-sidebar";
@@ -37,6 +39,7 @@ const navItems: {
   { href: "/users", labelKey: "nav.users", icon: Users },
   { href: "/credit-plans", labelKey: "nav.creditPlans", icon: CreditCard },
   { href: "/credit-emails", labelKey: "nav.creditEmails", icon: Mail },
+  { href: "/support", labelKey: "nav.support", icon: LifeBuoy },
   { href: "/database-backups", labelKey: "nav.backups", icon: Database },
 ];
 
@@ -69,6 +72,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
   const handleLogout = () => {
     localStorage.removeItem("admin_token");
     document.cookie = "admin_token=; path=/; max-age=0; SameSite=Lax";
+    disconnectAdminSocket();
     router.push("/login");
   };
 

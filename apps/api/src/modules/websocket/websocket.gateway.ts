@@ -29,6 +29,13 @@ import {
 import * as Sentry from "@sentry/nestjs";
 import { CORS_ALLOWED_ORIGINS } from "../../common/cors";
 
+/**
+ * Socket.IO room of every connected admin (role ADMIN in the database at
+ * connect time). User rooms are named after user ids (cuids), so this name
+ * can never collide with one.
+ */
+export const ADMINS_ROOM = "role:admins";
+
 @WebSocketGateway({
   cors: { origin: [...CORS_ALLOWED_ORIGINS], credentials: true },
   transports: ["websocket"],
@@ -162,6 +169,8 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect {
       client.data.userId = user.id;
       client.data.user = user;
       client.join(user.id);
+      // Admin panel: queue-wide events (e.g. a new support request).
+      if (user.role === "ADMIN") client.join(ADMINS_ROOM);
 
       this.logger.log(`Client connected`, {
         userId: user.id,
@@ -534,5 +543,18 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   emitToUser(userId: string, event: string, data: unknown) {
     this.server.to(userId).emit(event, data);
+  }
+
+  /** Every admin connected to this API instance. */
+  emitToAdmins(event: string, data: unknown) {
+    this.server.to(ADMINS_ROOM).emit(event, data);
+  }
+
+  /**
+   * A user and every admin. One emit to both rooms: Socket.IO delivers it
+   * once to a socket that is in both (an admin writing to support).
+   */
+  emitToUserAndAdmins(userId: string, event: string, data: unknown) {
+    this.server.to([userId, ADMINS_ROOM]).emit(event, data);
   }
 }

@@ -50,6 +50,15 @@ describe("Sidebar", () => {
     ).toBe("/community-bot");
   });
 
+  it("has a Support module in the Account section", () => {
+    navigationState.pathname = "/support";
+    render(<Sidebar />);
+
+    const support = screen.getByRole("link", { name: "Support" });
+    expect(support.getAttribute("href")).toBe("/support");
+    expect(support.getAttribute("aria-current")).toBe("page");
+  });
+
   it("highlights the active route, including nested pages", () => {
     navigationState.pathname = "/tools/thumbnail-generator";
     render(<Sidebar />);

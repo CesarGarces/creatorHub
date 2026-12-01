@@ -29,6 +29,10 @@ Creator Hub is a platform where content creators can access AI-powered tools to 
 
 - **Community Bot** — AI-powered auto-reply system for creators. Connect Telegram and WhatsApp channels, configure bot behavior, and have the AI reply to fans in the creator's own voice. Includes style profile injection, cost/abuse guards, conversation viewer, and playground for testing.
 
+**Support:**
+
+- **Support chat** — The **Support** module (sidebar → Account) opens a chat that asks _"How can we help you?"_ with three categories: platform usage inquiries, payment and credit-related issues, and platform bugs or technical problems. Picking one starts the chat; the first message opens a request with a support ID (`SUP-0042`) that lands in the admins' queue (**Admin → Support**), and every active admin gets an email with the support ID and category. Replies arrive live over WebSocket in both directions (a toast tells the user when support answers while they are elsewhere in the app). Admins work the queue oldest first, open a chat by clicking its support ID, answer (the first answer takes the request: _In progress_) and close or reopen it. See ARCHITECTURE.md §14i.
+
 **Tools in development:**
 
 - Title Generator
@@ -671,6 +675,11 @@ PUT    /api/v1/admin/voice-settings           # Save them (validated like the ad
 POST   /api/v1/admin/voice-settings/preview   # Hear a voice ({ language, voice } → base64 audio, not billed)
 GET    /api/v1/voice/pricing                  # (users) prices per second + voice of each language + Free plan minutes
 GET    /api/v1/voice/allowance                # (users) Free plan minutes with Robotina left / used up
+
+GET    /api/v1/admin/support/tickets          # Support queue (status=active|OPEN|IN_PROGRESS|CLOSED|all, category, page, limit)
+GET    /api/v1/admin/support/tickets/:id      # One request: user, assignee, messages
+POST   /api/v1/admin/support/tickets/:id/messages  # Answer (first answer: OPEN → IN_PROGRESS, assigned)
+PUT    /api/v1/admin/support/tickets/:id/status    # Close or reopen { status }
 ```
 
 **Features:**
@@ -679,6 +688,7 @@ GET    /api/v1/voice/allowance                # (users) Free plan minutes with R
 - AI provider management (tier, cost, model, tasks)
 - AI models: sync from providers or **add a model by hand** (text, image, video, embedding). The credit cost is what users pay: per use for text/image/video (e.g. the AI Planner's analysis), per run for the embedding model of the AI Planner's knowledge search (0 = free)
 - **Voice (STT & TTS)**: the Deepgram speech-to-text model (Nova-3 multilingual by default), the Aura voice ("actor") of English, Spanish and Portuguese — from the catalog or typed as a Deepgram id, with a Play button to hear it — and the prices in **credits per second**: voice input (default 1 cr/s) and Robotina's speech (default 2 cr/s). Every started second counts; a recording or a spoken reply never goes beyond the user's balance. Optional **Free plan limit**: minutes with Robotina (their voice + hers, e.g. 10 or 20) every month or once in total — when they're used up, Free users see an invitation to upgrade for unlimited use
+- **Support**: the queue of support requests (support ID, category, user, status, last message), live over WebSocket; click a support ID to chat with the user, then close or reopen the request. Every new request emails all active admins (link to the chat built from `ADMIN_URL`)
 - User management with soft delete (`isActive`)
 - User credits are read-only in the admin panel
 - Protection: cannot deactivate the last admin or oneself

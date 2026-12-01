@@ -13,3 +13,4 @@ export * from "./tts.types";
 export * from "./voice-settings.types";
 export * from "./voice-assistant.types";
 export * from "./assistant-action.types";
+export * from "./support.types";

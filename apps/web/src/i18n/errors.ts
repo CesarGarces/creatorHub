@@ -83,6 +83,9 @@ const EXACT_MESSAGES: Record<string, TranslationKey> = {
     "voiceAssistant.errors.modelFailed",
   "Robotina couldn't answer. Please try again.":
     "voiceAssistant.errors.replyFailed",
+  "Support request not found": "errors.notFound",
+  "This support request is closed. Start a new one to keep chatting.":
+    "support.errors.closed",
 };
 
 const PATTERNS: Array<{
@@ -125,6 +128,11 @@ const PATTERNS: Array<{
     pattern: /^"(.+)" has no readable text$/,
     key: "contentPlanner.ai.fileErrors.empty",
     params: (m) => ({ name: m[1]! }),
+  },
+  {
+    pattern: /^You already have (\d+) open support requests/,
+    key: "support.errors.tooManyOpen",
+    params: (m) => ({ max: Number(m[1]) }),
   },
   {
     pattern: /^Please wait (\d+) seconds? before requesting a new code/i,

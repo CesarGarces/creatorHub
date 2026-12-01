@@ -165,6 +165,110 @@ export const ADMIN_VOICE_SETTINGS = {
 };
 
 /** Every API call the admin pages make, with representative data. */
+interface SupportPersonFixture {
+  id: string;
+  name: string | null;
+  email: string;
+}
+
+/** Shape of `GET /admin/support/tickets` rows (AdminSupportTicketSummary). */
+export interface SupportTicketFixture {
+  id: string;
+  number: number;
+  supportId: string;
+  category: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  lastMessageAt: string;
+  closedAt: string | null;
+  messageCount: number;
+  lastMessage: {
+    senderRole: string;
+    preview: string;
+    createdAt: string;
+  } | null;
+  awaitingReply: boolean;
+  user: SupportPersonFixture;
+  assignedAdmin: SupportPersonFixture | null;
+}
+
+/** Admin → Support: a request waiting in the queue and one being answered. */
+export const ADMIN_SUPPORT_TICKETS: SupportTicketFixture[] = [
+  {
+    id: "st-1",
+    number: 42,
+    supportId: "SUP-0042",
+    category: "PAYMENTS_CREDITS",
+    status: "OPEN",
+    createdAt: daysAgo(1),
+    updatedAt: daysAgo(1),
+    lastMessageAt: daysAgo(1),
+    closedAt: null,
+    messageCount: 1,
+    lastMessage: {
+      senderRole: "USER",
+      preview: "I bought 1,000 credits but my balance still shows 40.",
+      createdAt: daysAgo(1),
+    },
+    awaitingReply: true,
+    user: {
+      id: "u1",
+      name: "Ana Creator",
+      email: "ana.creator.with.a.long.address@example.com",
+    },
+    assignedAdmin: null,
+  },
+  {
+    id: "st-2",
+    number: 43,
+    supportId: "SUP-0043",
+    category: "TECHNICAL_ISSUE",
+    status: "IN_PROGRESS",
+    createdAt: daysAgo(0.5),
+    updatedAt: daysAgo(0.2),
+    lastMessageAt: daysAgo(0.2),
+    closedAt: null,
+    messageCount: 2,
+    lastMessage: {
+      senderRole: "ADMIN",
+      preview: "Could you send us a screenshot of the error?",
+      createdAt: daysAgo(0.2),
+    },
+    awaitingReply: false,
+    user: { id: "u2", name: null, email: "bob@example.com" },
+    assignedAdmin: { id: "admin-1", name: "Laura", email: "admin@local" },
+  },
+];
+
+/** `GET /admin/support/tickets/st-1` */
+export const ADMIN_SUPPORT_TICKET = {
+  ...ADMIN_SUPPORT_TICKETS[0]!,
+  messages: [
+    {
+      id: "sm-1",
+      ticketId: "st-1",
+      senderRole: "USER",
+      senderName: "Ana Creator",
+      content: "I bought 1,000 credits but my balance still shows 40.",
+      createdAt: daysAgo(1),
+    },
+  ],
+};
+
+/** `GET /admin/support/tickets` */
+export function supportQueuePage(tickets = ADMIN_SUPPORT_TICKETS) {
+  return {
+    data: tickets,
+    meta: { page: 1, limit: 20, total: tickets.length, totalPages: 1 },
+    counts: {
+      OPEN: tickets.filter((t) => t.status === "OPEN").length,
+      IN_PROGRESS: tickets.filter((t) => t.status === "IN_PROGRESS").length,
+      CLOSED: 7,
+    },
+  };
+}
+
 export function adminApiRoutes(): Record<string, unknown> {
   const listModels: MockHandler = () => ({
     data: ADMIN_MODELS,
@@ -229,6 +333,8 @@ export function adminApiRoutes(): Record<string, unknown> {
       byTier: {},
     },
     "/admin/voice-settings": ADMIN_VOICE_SETTINGS,
+    "/admin/support/tickets": supportQueuePage(),
+    "/admin/support/tickets/st-1": ADMIN_SUPPORT_TICKET,
     "/admin/users": {
       data: ADMIN_USERS,
       meta: { page: 1, limit: 20, total: 60, totalPages: 3 },
@@ -358,5 +464,7 @@ export const ADMIN_PAGES: AdminPageSpec[] = [
   { path: "/users/u1/edit", ready: h1("Edit User") },
   { path: "/credit-plans", ready: h1("Credit Plans") },
   { path: "/credit-emails", ready: h1("Credit Emails") },
+  { path: "/support", ready: h1("Support") },
+  { path: "/support/st-1", ready: h1("SUP-0042") },
   { path: "/database-backups", ready: h1("Database Backups") },
 ];

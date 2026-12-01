@@ -15,6 +15,7 @@ const EXACT: Record<string, TranslationKey> = {
   "A model with this id already exists for this provider": "errors.modelExists",
   "Only models added manually can be deleted. Deactivate synced models instead.":
     "errors.onlyCustomDeletable",
+  "This support request is closed. Reopen it to reply.": "errors.supportClosed",
 };
 
 const SLUG_EXISTS: Array<[RegExp, TranslationKey]> = [

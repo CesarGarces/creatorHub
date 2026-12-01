@@ -14,6 +14,7 @@ import {
   Palette,
   Bot,
   LayoutDashboard,
+  LifeBuoy,
   Wrench,
   CreditCard,
   History,
@@ -52,7 +53,8 @@ type DefaultItemId =
   | "agents"
   | "credits"
   | "history"
-  | "settings";
+  | "settings"
+  | "support";
 
 type GroupId = "tools" | "agents" | "navigation" | "account";
 
@@ -132,6 +134,12 @@ const defaultItemDefs: {
     id: "settings",
     icon: <Settings className="h-4 w-4 text-text-dim" />,
     href: "/settings",
+    group: "account",
+  },
+  {
+    id: "support",
+    icon: <LifeBuoy className="h-4 w-4 text-text-dim" />,
+    href: "/support",
     group: "account",
   },
 ];

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin:0; padding:0; background:#0a0a0f; font-family:system-ui,-apple-system,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="padding:32px 12px;">
+    <tr>
+      <td align="center">
+        <!-- Fluid up to 480px so the email also fits narrow screens (phones, previews) -->
+        <table width="100%" cellpadding="0" cellspacing="0" style="max-width:480px; background:#14141f; border-radius:16px; border:1px solid rgba(255,255,255,0.06); padding:40px 28px;">
+          <!-- Header -->
+          <tr>
+            <td align="center" style="padding-bottom:24px;">
+              <div style="width:56px; height:56px; background:linear-gradient(135deg, #00bbd9, #5ee7ff); border-radius:14px; margin:0 auto; line-height:56px; text-align:center;">
+                <span style="font-size:28px; color:#ffffff;">?</span>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding-bottom:8px;">
+              <h1 style="color:#f0f0f5; font-size:24px; margin:0;">New support request</h1>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding-bottom:24px;">
+              {{#if adminName}}
+              <p style="color:#8888a0; font-size:14px; margin:0;">Hi {{adminName}}, a user is waiting in the support queue.</p>
+              {{else}}
+              <p style="color:#8888a0; font-size:14px; margin:0;">A user is waiting in the support queue.</p>
+              {{/if}}
+            </td>
+          </tr>
+
+          <!-- Request Card -->
+          <tr>
+            <td style="padding-bottom:24px;">
+              <table width="100%" cellpadding="0" cellspacing="0" style="background:#1a1a2e; border-radius:12px; padding:20px 24px; border:1px solid rgba(0,187,217,0.2);">
+                <tr>
+                  <td style="padding-bottom:4px;">
+                    <span style="color:#8888a0; font-size:12px; text-transform:uppercase; letter-spacing:1px;">Support ID</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding-bottom:16px;">
+                    <span style="color:#00bbd9; font-size:20px; font-weight:700; font-family:ui-monospace,Menlo,monospace;">{{supportId}}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding-bottom:4px;">
+                    <span style="color:#8888a0; font-size:12px; text-transform:uppercase; letter-spacing:1px;">Category</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding-bottom:16px;">
+                    <span style="color:#f0f0f5; font-size:15px; font-weight:600;">{{categoryLabel}}</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding-bottom:4px;">
+                    <span style="color:#8888a0; font-size:12px; text-transform:uppercase; letter-spacing:1px;">From</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td>
+                    <span style="color:#f0f0f5; font-size:14px;">{{#if userName}}{{userName}} &middot; {{/if}}{{userEmail}}</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Message -->
+          {{#if preview}}
+          <tr>
+            <td style="padding-bottom:24px;">
+              <p style="color:#8888a0; font-size:12px; text-transform:uppercase; letter-spacing:1px; margin:0 0 8px 0;">Message</p>
+              <p style="color:#c0c0d0; font-size:14px; line-height:1.6; margin:0; padding:12px 16px; border-left:3px solid rgba(0,187,217,0.4); background:#111120; border-radius:4px;">{{preview}}</p>
+            </td>
+          </tr>
+          {{/if}}
+
+          <!-- CTA Button -->
+          {{#if ticketUrl}}
+          <tr>
+            <td align="center" style="padding:8px 0 24px 0;">
+              <a href="{{ticketUrl}}" style="background:#00bbd9; color:#ffffff; font-size:15px; font-weight:600; text-decoration:none; padding:14px 36px; border-radius:8px; display:inline-block;">Open the chat</a>
+            </td>
+          </tr>
+          {{/if}}
+
+          <!-- Footer -->
+          <tr>
+            <td align="center" style="border-top:1px solid rgba(255,255,255,0.06); padding-top:24px;">
+              <p style="color:#444460; font-size:11px; margin:0;">You are receiving this email because you are an administrator of Creator Hub.</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

@@ -48,6 +48,7 @@ import { CommunityBotModule } from "./modules/community-bot/community-bot.module
 import { DashboardLayoutModule } from "./modules/dashboard-layout/dashboard-layout.module";
 import { ModelPreferencesModule } from "./modules/model-preferences/model-preferences.module";
 import { AssetEngagementModule } from "./modules/asset-engagement/asset-engagement.module";
+import { SupportModule } from "./modules/support/support.module";
 
 // Import tools (registers them via registerTool)
 import "@creator-hub/thumbnail-generator";
@@ -149,6 +150,9 @@ const throttlerStorage = process.env.REDIS_URL
 
     // Notifications
     NotificationModule,
+
+    // Support chat: users ↔ admins (queue in the admin panel)
+    SupportModule,
 
     // Dashboard widgets: order + visibility per user
     DashboardLayoutModule,
