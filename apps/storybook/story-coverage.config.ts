@@ -38,6 +38,8 @@ export const EXEMPT: Record<string, string> = {
     "field Web Vitals telemetry (useReportWebVitals) — renders nothing",
   "apps/admin/src/components/web-vitals-reporter.tsx":
     "field Web Vitals telemetry (useReportWebVitals) — renders nothing",
+  "apps/admin/src/components/support-notifier.tsx":
+    "support socket listener that toasts new requests — renders nothing",
 };
 
 /**

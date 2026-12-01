@@ -609,7 +609,7 @@ JWT_SECRET="your-secret-here"
 
 # Email (Resend)
 RESEND_API_KEY=""
-RESEND_FROM_EMAIL="noreply@cesargarces.com"
+RESEND_FROM_EMAIL="noreply@creatorhubplatform.com"
 
 # AI Providers — Free tier (at least one needed for development)
 SILICONFLOW_API_KEY=""          # Required for Z-Image-Turbo, FLUX.2-pro, GLM-5.2
@@ -812,7 +812,7 @@ packages/email/src/
 
 ```env
 RESEND_API_KEY="re_..."           # Resend API key
-RESEND_FROM_EMAIL="noreply@cesargarces.com"  # Sender email
+RESEND_FROM_EMAIL="noreply@creatorhubplatform.com"  # Sender email
 ```
 
 ---

@@ -22,6 +22,8 @@ interface UserSummaryModalProps {
   userId: string | null;
   fallbackName?: string | null;
   fallbackEmail?: string;
+  /** Seed the modal when the caller already has the user (no loading flash). */
+  initialUser?: User | null;
 }
 
 export function UserSummaryModal({
@@ -30,6 +32,7 @@ export function UserSummaryModal({
   userId,
   fallbackName,
   fallbackEmail,
+  initialUser,
 }: UserSummaryModalProps) {
   const { t, tOptional, formatNumber } = useI18n();
   const [mounted, setMounted] = useState(false);
@@ -48,6 +51,7 @@ export function UserSummaryModal({
       (await api.get<User>(`/admin/users/${encodeURIComponent(userId ?? "")}`))
         .data,
     enabled: open && Boolean(userId),
+    initialData: initialUser ?? undefined,
     staleTime: 30_000,
   });
 
@@ -64,13 +68,13 @@ export function UserSummaryModal({
           </DialogDescription>
         </DialogHeader>
 
-        {isLoading || !mounted ? (
+        {!mounted || (isLoading && !user) ? (
           <div className="space-y-3 px-5 py-4 sm:px-6">
             {Array.from({ length: 5 }).map((_, i) => (
               <Skeleton key={i} className="h-9 w-full" />
             ))}
           </div>
-        ) : error || !user ? (
+        ) : !user ? (
           <p className="px-5 py-6 text-sm text-error sm:px-6">
             {localizeError(error, "support.userDetails.loadFailed")}
           </p>
