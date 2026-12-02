@@ -1,9 +1,12 @@
 import makeWASocket, {
   DisconnectReason,
+  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   initAuthCreds,
   makeCacheableSignalKeyStore,
   WASocket,
   Browsers,
+  type WAVersion,
 } from "@whiskeysockets/baileys";
 import { Boom } from "@hapi/boom";
 import QRCode from "qrcode";
@@ -63,6 +66,13 @@ export class WhatsAppConnector implements ChannelConnector {
   private _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private _reconnectAttempts = 0;
   private _keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+  /**
+   * WhatsApp Web protocol version sent during the handshake. WhatsApp rejects
+   * stale versions with 405 "Connection Failure" before any QR is emitted, so
+   * we resolve the current one at connect time instead of relying on the
+   * version bundled with Baileys.
+   */
+  private _waVersion: WAVersion | null = null;
 
   setSessionUpdater(updater: (state: WhatsAppCredentials) => Promise<void>) {
     this._onSessionUpdate = updater;
@@ -76,6 +86,11 @@ export class WhatsAppConnector implements ChannelConnector {
     this._destroyed = false;
     this._events = events;
     this._reconnectAttempts = 0;
+
+    // Refresh the protocol version on every fresh connect; reconnects within
+    // this session reuse the cached value.
+    this._waVersion = null;
+    await this.resolveWaVersion();
 
     const creds = credentials as WhatsAppCredentials;
     const authState = this.buildAuthState(creds);
@@ -182,8 +197,51 @@ export class WhatsAppConnector implements ChannelConnector {
 
   // ─── Socket factory ───────────────────────────────────────────
 
+  /**
+   * Resolve the WhatsApp Web version to advertise during the handshake.
+   *
+   * Order: live web.whatsapp.com revision (what Meta currently expects) →
+   * Baileys' published version → the library's bundled default (by leaving
+   * `version` unset). Without this, a stale bundled version makes WhatsApp
+   * close the socket with 405 before generating a QR code.
+   */
+  private async resolveWaVersion(): Promise<WAVersion | null> {
+    const sources: Array<{
+      name: string;
+      fetch: () => Promise<{ version: WAVersion; isLatest: boolean }>;
+    }> = [
+      { name: "web.whatsapp.com", fetch: () => fetchLatestWaWebVersion() },
+      { name: "baileys", fetch: () => fetchLatestBaileysVersion() },
+    ];
+
+    for (const source of sources) {
+      try {
+        const { version, isLatest } = await source.fetch();
+        if (Array.isArray(version) && version.length === 3) {
+          console.log(
+            `[WhatsAppConnector] Using WhatsApp Web version ${version.join(".")} (${source.name}, latest: ${isLatest})`,
+          );
+          this._waVersion = version;
+          return version;
+        }
+      } catch (error) {
+        console.warn(
+          `[WhatsAppConnector] Could not fetch WhatsApp Web version from ${source.name}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+
+    console.warn(
+      "[WhatsAppConnector] Falling back to the Baileys bundled WhatsApp Web version",
+    );
+    return null;
+  }
+
   private createSocket(authState: AuthState): WASocket {
     return makeWASocket({
+      ...(this._waVersion ? { version: this._waVersion } : {}),
       auth: {
         creds: authState.creds,
         keys: makeCacheableSignalKeyStore(
