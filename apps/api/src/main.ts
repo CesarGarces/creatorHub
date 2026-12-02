@@ -70,7 +70,12 @@ async function bootstrap() {
     },
     credentials: true,
     methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Accept", "Authorization"],
+    allowedHeaders: [
+      "Content-Type",
+      "Accept",
+      "Authorization",
+      "Idempotency-Key",
+    ],
   });
 
   app.useGlobalPipes(
