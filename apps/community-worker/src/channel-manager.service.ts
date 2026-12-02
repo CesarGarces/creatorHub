@@ -48,39 +48,48 @@ export class ChannelManagerService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    const activeChannels = await prisma.communityChannel.findMany({
-      where: { status: { in: ["ACTIVE", "CONNECTING", "AWAITING_QR"] } },
-      select: { id: true, type: true },
-    });
+    // Always clear the initializing flag, even when there is nothing to
+    // restore or the restore throws. Otherwise QR codes and status events
+    // stay suppressed forever (handleQrCode/publishStatus bail out while
+    // _initializing is true), leaving the UI stuck on "generating QR".
+    try {
+      const activeChannels = await prisma.communityChannel.findMany({
+        where: { status: { in: ["ACTIVE", "CONNECTING", "AWAITING_QR"] } },
+        select: { id: true, type: true },
+      });
 
-    if (activeChannels.length === 0) {
-      this.logger.log("No active community channels to restore");
-      return;
-    }
-
-    this.logger.log(`Restoring ${activeChannels.length} channel connection(s)`);
-    // Reconnect sequentially: each Baileys/Telegram handshake is
-    // rate-limited by the external platform, bursts risk bans.
-    for (const channel of activeChannels) {
-      if (channel.type === "WHATSAPP") {
-        // WhatsApp may sit in AWAITING_QR for a long time; don't block
-        // the restore loop (or the BullMQ job) waiting for a scan.
-        this.connectChannel(channel.id).catch((error) => {
-          this.logger.error(
-            `Failed to restore channel ${channel.id}: ${(error as Error).message}`,
-          );
-        });
-      } else {
-        await this.connectChannel(channel.id).catch((error) => {
-          this.logger.error(
-            `Failed to restore channel ${channel.id}: ${(error as Error).message}`,
-          );
-        });
+      if (activeChannels.length === 0) {
+        this.logger.log("No active community channels to restore");
+        return;
       }
-    }
 
-    this._initializing = false;
-    this.logger.log("Channel restore complete");
+      this.logger.log(
+        `Restoring ${activeChannels.length} channel connection(s)`,
+      );
+      // Reconnect sequentially: each Baileys/Telegram handshake is
+      // rate-limited by the external platform, bursts risk bans.
+      for (const channel of activeChannels) {
+        if (channel.type === "WHATSAPP") {
+          // WhatsApp may sit in AWAITING_QR for a long time; don't block
+          // the restore loop (or the BullMQ job) waiting for a scan.
+          this.connectChannel(channel.id).catch((error) => {
+            this.logger.error(
+              `Failed to restore channel ${channel.id}: ${(error as Error).message}`,
+            );
+          });
+        } else {
+          await this.connectChannel(channel.id).catch((error) => {
+            this.logger.error(
+              `Failed to restore channel ${channel.id}: ${(error as Error).message}`,
+            );
+          });
+        }
+      }
+
+      this.logger.log("Channel restore complete");
+    } finally {
+      this._initializing = false;
+    }
   }
 
   async onModuleDestroy(): Promise<void> {
