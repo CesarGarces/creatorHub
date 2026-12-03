@@ -201,14 +201,22 @@ export class WhatsAppConnector implements ChannelConnector {
    * Resolve the WhatsApp Web version to advertise during the handshake.
    *
    * Order: live web.whatsapp.com revision (what Meta currently expects) →
-   * Baileys' published version → the library's bundled default (by leaving
-   * `version` unset). Without this, a stale bundled version makes WhatsApp
-   * close the socket with 405 before generating a QR code.
+   * Baileys' version published on GitHub → a recent pinned fallback. Without
+   * this, the version bundled with Baileys goes stale and WhatsApp closes the
+   * socket with 405 before generating a QR code.
+   *
+   * Both helpers resolve to `{ version, isLatest: false }` when the remote
+   * lookup fails (instead of throwing), so we must require `isLatest === true`
+   * or we would silently keep using the very stale bundled version.
    */
-  private async resolveWaVersion(): Promise<WAVersion | null> {
+  private async resolveWaVersion(): Promise<WAVersion> {
     const sources: Array<{
       name: string;
-      fetch: () => Promise<{ version: WAVersion; isLatest: boolean }>;
+      fetch: () => Promise<{
+        version: WAVersion;
+        isLatest: boolean;
+        error?: unknown;
+      }>;
     }> = [
       { name: "web.whatsapp.com", fetch: () => fetchLatestWaWebVersion() },
       { name: "baileys", fetch: () => fetchLatestBaileysVersion() },
@@ -216,14 +224,22 @@ export class WhatsAppConnector implements ChannelConnector {
 
     for (const source of sources) {
       try {
-        const { version, isLatest } = await source.fetch();
-        if (Array.isArray(version) && version.length === 3) {
+        const { version, isLatest, error } = await source.fetch();
+        if (
+          isLatest &&
+          !error &&
+          Array.isArray(version) &&
+          version.length === 3
+        ) {
           console.log(
-            `[WhatsAppConnector] Using WhatsApp Web version ${version.join(".")} (${source.name}, latest: ${isLatest})`,
+            `[WhatsAppConnector] Using WhatsApp Web version ${version.join(".")} (${source.name})`,
           );
           this._waVersion = version;
           return version;
         }
+        console.warn(
+          `[WhatsAppConnector] ${source.name} did not return a current WhatsApp Web version; trying next source`,
+        );
       } catch (error) {
         console.warn(
           `[WhatsAppConnector] Could not fetch WhatsApp Web version from ${source.name}: ${
@@ -233,10 +249,15 @@ export class WhatsAppConnector implements ChannelConnector {
       }
     }
 
+    // Last resort: a version known to be accepted by WhatsApp. Keep it in sync
+    // with the value WhatsApp Web serves; the remote lookups above normally
+    // take precedence.
+    const pinned: WAVersion = [2, 3000, 1057002372];
     console.warn(
-      "[WhatsAppConnector] Falling back to the Baileys bundled WhatsApp Web version",
+      `[WhatsAppConnector] No live version available; using pinned WhatsApp Web version ${pinned.join(".")}`,
     );
-    return null;
+    this._waVersion = pinned;
+    return pinned;
   }
 
   private createSocket(authState: AuthState): WASocket {
