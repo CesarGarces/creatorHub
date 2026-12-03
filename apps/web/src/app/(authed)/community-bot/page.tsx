@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Bot,
@@ -39,12 +39,30 @@ export default function CommunityBotPage() {
   const fetchChannels = useCommunityBotStore((s) => s.fetchChannels);
   const fetchConversations = useCommunityBotStore((s) => s.fetchConversations);
   const applyChannelStatus = useCommunityBotStore((s) => s.applyChannelStatus);
+  const channels = useCommunityBotStore((s) => s.channels);
+  const qrDataUrl = useCommunityBotStore((s) => s.qrDataUrl);
+  const connectWhatsApp = useCommunityBotStore((s) => s.connectWhatsApp);
   const fetchBalance = useCreditsStore((s) => s.fetchBalance);
 
   useEffect(() => {
     void fetchConfig();
     void fetchChannels();
   }, [fetchConfig, fetchChannels]);
+
+  // The worker emits the pairing QR once, as a fire-and-forget WebSocket
+  // event. If the page loads after that event (reload, worker restart), the
+  // QR is gone and the card spins forever. Ask for a fresh one, once per
+  // mount, while the socket is listening.
+  const requestedFreshQr = useRef(false);
+  useEffect(() => {
+    if (requestedFreshQr.current) return;
+    const whatsapp = channels.find((channel) => channel.type === "WHATSAPP");
+    if (whatsapp?.status === "AWAITING_QR" && !qrDataUrl) {
+      requestedFreshQr.current = true;
+      const timer = setTimeout(() => void connectWhatsApp(), 1500);
+      return () => clearTimeout(timer);
+    }
+  }, [channels, qrDataUrl, connectWhatsApp]);
 
   // Live updates from the worker (via Redis → API → WebSocket)
   useEffect(() => {

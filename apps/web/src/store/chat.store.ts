@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { t } from "@/i18n/runtime";
 import { localizeError } from "@/i18n/errors";
 import api from "@/lib/api";
+import { getAccessToken } from "@/lib/cookie";
 
 interface ChatMessage {
   id: string;
@@ -160,7 +161,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${document.cookie.match(/access_token=([^;]+)/)?.[1] || ""}`,
+            Authorization: `Bearer ${getAccessToken() ?? ""}`,
           },
           credentials: "include",
           body: JSON.stringify({ content }),

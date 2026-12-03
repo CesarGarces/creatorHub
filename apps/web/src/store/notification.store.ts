@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { getAccessToken } from "@/lib/cookie";
 
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
@@ -57,7 +58,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
 
       const response = await fetch(`${API_URL}/notifications?${params}`, {
         headers: {
-          Authorization: `Bearer ${getAccessToken()}`,
+          Authorization: `Bearer ${getAccessToken() ?? ""}`,
         },
       });
 
@@ -83,7 +84,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     try {
       const response = await fetch(`${API_URL}/notifications/unread-count`, {
         headers: {
-          Authorization: `Bearer ${getAccessToken()}`,
+          Authorization: `Bearer ${getAccessToken() ?? ""}`,
         },
       });
 
@@ -104,7 +105,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
       const response = await fetch(`${API_URL}/notifications/${id}/read`, {
         method: "PATCH",
         headers: {
-          Authorization: `Bearer ${getAccessToken()}`,
+          Authorization: `Bearer ${getAccessToken() ?? ""}`,
         },
       });
 
@@ -128,7 +129,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
       const response = await fetch(`${API_URL}/notifications/read-all`, {
         method: "PATCH",
         headers: {
-          Authorization: `Bearer ${getAccessToken()}`,
+          Authorization: `Bearer ${getAccessToken() ?? ""}`,
         },
       });
 
@@ -153,7 +154,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
       const response = await fetch(`${API_URL}/notifications/${id}`, {
         method: "DELETE",
         headers: {
-          Authorization: `Bearer ${getAccessToken()}`,
+          Authorization: `Bearer ${getAccessToken() ?? ""}`,
         },
       });
 
@@ -183,7 +184,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
       const response = await fetch(`${API_URL}/notifications`, {
         method: "DELETE",
         headers: {
-          Authorization: `Bearer ${getAccessToken()}`,
+          Authorization: `Bearer ${getAccessToken() ?? ""}`,
         },
       });
 
@@ -213,19 +214,3 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     set({ isHydrated: true });
   },
 }));
-
-/**
- * Get access token from cookies
- */
-function getAccessToken(): string {
-  if (typeof document === "undefined") return "";
-
-  const cookies = document.cookie.split(";");
-  for (const cookie of cookies) {
-    const [name, value] = cookie.trim().split("=");
-    if (name === "access_token" && value) {
-      return decodeURIComponent(value);
-    }
-  }
-  return "";
-}
