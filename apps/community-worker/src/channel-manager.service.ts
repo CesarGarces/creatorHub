@@ -318,13 +318,19 @@ export class ChannelManagerService implements OnModuleInit, OnModuleDestroy {
     channelType: CommunityChannelType,
     qrDataUrl: string,
   ): Promise<void> {
+    // Persist the QR before publishing. WebSocket delivery is fire-and-forget:
+    // if the user loads the page later (or the event is missed) the API can
+    // still return the QR from the database instead of spinning forever.
+    await this.persistStatus(channelId, {
+      status: "AWAITING_QR",
+      qrDataUrl,
+    });
+
     if (this._initializing) return;
 
     this.logger.log(
       `Publishing QR code event for channel ${channelId}, user ${userId}`,
     );
-    // Persist AWAITING_QR status
-    await this.persistStatus(channelId, { status: "AWAITING_QR" });
     // Publish QR code event to frontend
     const event: CommunityChannelStatusEvent = {
       userId,
@@ -350,7 +356,12 @@ export class ChannelManagerService implements OnModuleInit, OnModuleDestroy {
 
   private async persistStatus(
     channelId: string,
-    update: { status: string; externalIdentity?: string; error?: string },
+    update: {
+      status: string;
+      externalIdentity?: string;
+      error?: string;
+      qrDataUrl?: string;
+    },
   ): Promise<void> {
     await prisma.communityChannel
       .update({
@@ -358,6 +369,10 @@ export class ChannelManagerService implements OnModuleInit, OnModuleDestroy {
         data: {
           status: update.status as never,
           lastError: update.error ?? null,
+          ...(update.qrDataUrl ? { qrDataUrl: update.qrDataUrl } : {}),
+          // Only the AWAITING_QR state owns a QR; clear it whenever the
+          // channel moves on so stale codes are never shown again.
+          ...(update.status !== "AWAITING_QR" ? { qrDataUrl: null } : {}),
           ...(update.externalIdentity
             ? { externalIdentity: update.externalIdentity }
             : {}),

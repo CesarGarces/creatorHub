@@ -1,12 +1,17 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { Logger } from "@nestjs/common";
+import { describeRedisTarget } from "@creator-hub/shared-utils";
 import { WorkerModule } from "./worker.module";
 
 async function bootstrap() {
   const logger = new Logger("CommunityWorker");
 
   process.env.ENABLE_MODEL_SYNC = process.env.ENABLE_MODEL_SYNC ?? "false";
+
+  // If this does not match the API's logged target, CONNECT commands and QR
+  // events never cross between the two services.
+  logger.log(`Redis target: ${describeRedisTarget()}`);
 
   const app = await NestFactory.create(WorkerModule, {
     logger: ["log", "warn", "error", "debug"],

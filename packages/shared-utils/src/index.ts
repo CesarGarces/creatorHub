@@ -7,6 +7,7 @@ export {
   redactSensitiveHeaders,
 } from "./string.utils";
 export { sleep, retry, timeout } from "./async.utils";
+export { describeRedisTarget } from "./redis.utils";
 export { Logger } from "./logger.utils";
 export { getFriendlyError } from "./error.utils";
 export {

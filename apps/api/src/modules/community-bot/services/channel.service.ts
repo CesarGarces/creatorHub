@@ -20,6 +20,7 @@ const CHANNEL_PUBLIC_SELECT = {
   id: true,
   type: true,
   status: true,
+  qrDataUrl: true,
   externalIdentity: true,
   lastConnectedAt: true,
   lastError: true,
@@ -100,6 +101,7 @@ export class ChannelService {
         status: "AWAITING_QR",
         credentials: encrypted,
         lastError: null,
+        qrDataUrl: null,
       },
       select: CHANNEL_PUBLIC_SELECT,
     });
@@ -136,7 +138,7 @@ export class ChannelService {
     // UI should not wait on the round trip to reflect the intent.
     return prisma.communityChannel.update({
       where: { id: channel.id },
-      data: { status: "DISCONNECTED" },
+      data: { status: "DISCONNECTED", qrDataUrl: null },
       select: CHANNEL_PUBLIC_SELECT,
     });
   }

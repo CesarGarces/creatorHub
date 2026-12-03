@@ -49,7 +49,7 @@ export class ChannelCommandProcessor extends WorkerHost {
         await this.channelManager.disconnectChannel(command.channelId);
         await prisma.communityChannel.update({
           where: { id: command.channelId },
-          data: { status: "DISCONNECTED", lastError: null },
+          data: { status: "DISCONNECTED", lastError: null, qrDataUrl: null },
         });
         this.logger.log(`Channel ${command.channelId} disconnected by command`);
         break;

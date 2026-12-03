@@ -30,6 +30,7 @@ export interface CommunityChannel {
   id: string;
   type: "TELEGRAM" | "WHATSAPP" | "INSTAGRAM";
   status: ChannelStatus;
+  qrDataUrl: string | null;
   externalIdentity: string | null;
   lastConnectedAt: string | null;
   lastError: string | null;
@@ -183,7 +184,10 @@ export const useCommunityBotStore = create<CommunityBotState>()((set, get) => ({
       const res = await api.get<ApiEnvelope<CommunityChannel[]>>(
         "/community-bot/channels",
       );
-      set({ channels: res.data });
+      // The worker persists the pairing QR so it survives missed WebSocket
+      // events and page reloads. Rehydrate it from the API response.
+      const whatsApp = res.data.find((channel) => channel.type === "WHATSAPP");
+      set({ channels: res.data, qrDataUrl: whatsApp?.qrDataUrl ?? null });
     } catch (err) {
       set({
         error: localizeError(err, "communityBot.errors.loadChannels"),
@@ -327,10 +331,9 @@ export const useCommunityBotStore = create<CommunityBotState>()((set, get) => ({
             }
           : channel,
       ),
-      // Clear QR data when connected or on error
+      // Only AWAITING_QR keeps a QR; any other state drops it.
       qrDataUrl:
-        update.status === "ACTIVE" || update.status === "ERROR"
-          ? null
-          : (update.qrDataUrl ?? get().qrDataUrl),
+        update.qrDataUrl ??
+        (update.status === "AWAITING_QR" ? get().qrDataUrl : null),
     }),
 }));

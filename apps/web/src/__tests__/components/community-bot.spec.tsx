@@ -201,6 +201,7 @@ describe("ChannelsTab", () => {
       id: "ch",
       type: "TELEGRAM",
       status: "DISCONNECTED",
+      qrDataUrl: null,
       externalIdentity: null,
       lastConnectedAt: null,
       lastError: null,

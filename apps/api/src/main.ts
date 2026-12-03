@@ -13,8 +13,11 @@ import { AppModule } from "./app.module";
 import { SentryExceptionFilter } from "./common/filters/sentry-exception.filter";
 import { SentryInterceptor } from "./common/interceptors/sentry.interceptor";
 import { CORS_ALLOWED_ORIGINS, isAllowedOrigin } from "./common/cors";
+import { describeRedisTarget } from "@creator-hub/shared-utils";
 
 async function bootstrap() {
+  // The worker must log the same target or commands/QR events are split.
+  console.log(`[Redis] Target: ${describeRedisTarget()}`);
   // Disable built-in body parser so we can capture raw body for webhook verification
   const app = await NestFactory.create(AppModule, { bodyParser: false as any });
 

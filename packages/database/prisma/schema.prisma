@@ -889,6 +889,7 @@ model CommunityChannel {
   type             CommunityChannelType
   status           CommunityChannelStatus @default(DISCONNECTED)
   credentials      String?                @db.Text // AES-256-GCM encrypted JSON
+  qrDataUrl        String?                @db.Text // latest WhatsApp pairing QR (survives missed WS events)
   externalIdentity String? // e.g. @bot_username / phone number
   lastConnectedAt  DateTime?
   lastError        String?
