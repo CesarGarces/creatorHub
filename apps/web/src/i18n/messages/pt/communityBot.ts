@@ -56,6 +56,9 @@ export const communityBot: Messages["communityBot"] = {
       qrInstructions:
         "Abra o WhatsApp → Configurações → Aparelhos conectados → Conectar um aparelho",
       generatingQr: "Gerando QR code…",
+      qrExpiresIn: "O código expira em {seconds} s",
+      qrExpired: "Este QR code expirou. Gere um novo para vincular o WhatsApp.",
+      regenerateQr: "Gerar novo QR code",
       connect: "Conectar WhatsApp",
       failed: "Não foi possível conectar o WhatsApp",
       disconnected: "WhatsApp desconectado",

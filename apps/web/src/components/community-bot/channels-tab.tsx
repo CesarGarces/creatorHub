@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Power, Send, MessageCircle } from "lucide-react";
 import {
@@ -31,6 +31,13 @@ const STATUS_VARIANT: Record<
   REQUIRES_RESCAN: "error",
   ERROR: "error",
 };
+
+/**
+ * WhatsApp rotates its pairing code roughly every 20 seconds. After that the
+ * image on screen can no longer be linked, so hide it and let the user ask
+ * for a fresh one instead of leaving a dead QR forever.
+ */
+const QR_VALIDITY_MS = 20_000;
 
 function useChannel(type: CommunityChannel["type"]) {
   const channels = useCommunityBotStore((s) => s.channels);
@@ -206,6 +213,23 @@ function WhatsAppChannelCard() {
   const disconnectChannel = useCommunityBotStore((s) => s.disconnectChannel);
   const isConnecting = useCommunityBotStore((s) => s.isConnecting);
   const qrDataUrl = useCommunityBotStore((s) => s.qrDataUrl);
+  const qrReceivedAt = useCommunityBotStore((s) => s.qrReceivedAt);
+  const [now, setNow] = useState(() => Date.now());
+
+  const status = channel?.status ?? "DISCONNECTED";
+
+  useEffect(() => {
+    if (status !== "AWAITING_QR" || !qrDataUrl) return;
+    setNow(Date.now());
+    const interval = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(interval);
+  }, [status, qrDataUrl, qrReceivedAt]);
+
+  const qrRemainingMs = qrReceivedAt
+    ? Math.max(0, QR_VALIDITY_MS - (now - qrReceivedAt))
+    : 0;
+  const qrExpired = Boolean(qrDataUrl && qrReceivedAt && qrRemainingMs === 0);
+  const qrSecondsLeft = Math.ceil(qrRemainingMs / 1_000);
 
   const isBusy =
     isConnecting ||
@@ -226,7 +250,6 @@ function WhatsAppChannelCard() {
     toast.success(t("communityBot.channels.whatsapp.disconnected"));
   };
 
-  const status = channel?.status ?? "DISCONNECTED";
   const statusVariant = STATUS_VARIANT[status];
 
   return (
@@ -258,7 +281,7 @@ function WhatsAppChannelCard() {
           <p className="text-xs text-error">{channel.lastError}</p>
         )}
 
-        {status === "AWAITING_QR" && qrDataUrl && (
+        {status === "AWAITING_QR" && qrDataUrl && !qrExpired && (
           <div className="flex flex-col items-center gap-2">
             <p className="text-sm text-text-muted">
               {t("communityBot.channels.whatsapp.scanQr")}
@@ -271,6 +294,11 @@ function WhatsAppChannelCard() {
             <p className="text-xs text-text-dim">
               {t("communityBot.channels.whatsapp.qrInstructions")}
             </p>
+            <p className="text-xs font-medium text-warning">
+              {t("communityBot.channels.whatsapp.qrExpiresIn", {
+                seconds: qrSecondsLeft,
+              })}
+            </p>
           </div>
         )}
 
@@ -280,6 +308,28 @@ function WhatsAppChannelCard() {
             <p className="text-sm text-text-muted">
               {t("communityBot.channels.whatsapp.generatingQr")}
             </p>
+          </div>
+        )}
+
+        {status === "AWAITING_QR" && qrDataUrl && qrExpired && (
+          <div className="flex flex-col items-center gap-2">
+            <p className="text-sm text-text-muted">
+              {t("communityBot.channels.whatsapp.qrExpired")}
+            </p>
+            <Button
+              onClick={handleConnect}
+              disabled={isConnecting}
+              className="w-full"
+            >
+              {isConnecting ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />{" "}
+                  {t("communityBot.channels.connecting")}
+                </>
+              ) : (
+                t("communityBot.channels.whatsapp.regenerateQr")
+              )}
+            </Button>
           </div>
         )}
 

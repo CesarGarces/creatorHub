@@ -49,6 +49,16 @@ export default function CommunityBotPage() {
     void fetchChannels();
   }, [fetchConfig, fetchChannels]);
 
+  // While waiting for a scan the worker keeps rotating the QR and persisting
+  // it (the WebSocket path is fire-and-forget). Poll silently so the image
+  // stays fresh instead of showing an already-expired code.
+  const whatsappStatus = channels.find((c) => c.type === "WHATSAPP")?.status;
+  useEffect(() => {
+    if (whatsappStatus !== "AWAITING_QR") return;
+    const interval = setInterval(() => void fetchChannels(true), 3_000);
+    return () => clearInterval(interval);
+  }, [whatsappStatus, fetchChannels]);
+
   // The worker emits the pairing QR once, as a fire-and-forget WebSocket
   // event. If the page loads after that event (reload, worker restart), the
   // QR is gone and the card spins forever. Ask for a fresh one, once per

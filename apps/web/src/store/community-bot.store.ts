@@ -103,12 +103,14 @@ interface CommunityBotState {
   isPlaygroundLoading: boolean;
   error: string | null;
   qrDataUrl: string | null;
+  /** When the currently displayed QR was last refreshed (ms epoch). */
+  qrReceivedAt: number | null;
 
   fetchConfig: () => Promise<void>;
   updateConfig: (
     patch: Partial<Omit<CommunityBotConfig, "id" | "userId">>,
   ) => Promise<CommunityBotConfig | null>;
-  fetchChannels: () => Promise<void>;
+  fetchChannels: (silent?: boolean) => Promise<void>;
   connectTelegram: (botToken: string) => Promise<boolean>;
   connectWhatsApp: () => Promise<boolean>;
   disconnectChannel: (type: CommunityChannel["type"]) => Promise<void>;
@@ -142,6 +144,7 @@ export const useCommunityBotStore = create<CommunityBotState>()((set, get) => ({
   isPlaygroundLoading: false,
   error: null,
   qrDataUrl: null,
+  qrReceivedAt: null,
 
   fetchConfig: async () => {
     set({ isLoadingConfig: true, error: null });
@@ -178,22 +181,36 @@ export const useCommunityBotStore = create<CommunityBotState>()((set, get) => ({
     }
   },
 
-  fetchChannels: async () => {
-    set({ isLoadingChannels: true, error: null });
+  fetchChannels: async (silent = false) => {
+    if (!silent) set({ isLoadingChannels: true, error: null });
     try {
       const res = await api.get<ApiEnvelope<CommunityChannel[]>>(
         "/community-bot/channels",
       );
-      // The worker persists the pairing QR so it survives missed WebSocket
-      // events and page reloads. Rehydrate it from the API response.
+      // The worker persists the pairing QR and rotates it every ~20s, so a
+      // silent poll picks up fresh codes even when the WebSocket event was
+      // missed. Only a *changed* code resets the expiry countdown.
       const whatsApp = res.data.find((channel) => channel.type === "WHATSAPP");
-      set({ channels: res.data, qrDataUrl: whatsApp?.qrDataUrl ?? null });
-    } catch (err) {
+      const nextQr = whatsApp?.qrDataUrl ?? null;
+      const previousQr = get().qrDataUrl;
       set({
-        error: localizeError(err, "communityBot.errors.loadChannels"),
+        channels: res.data,
+        qrDataUrl: nextQr,
+        qrReceivedAt:
+          nextQr && nextQr !== previousQr
+            ? Date.now()
+            : nextQr
+              ? get().qrReceivedAt
+              : null,
       });
+    } catch (err) {
+      if (!silent) {
+        set({
+          error: localizeError(err, "communityBot.errors.loadChannels"),
+        });
+      }
     } finally {
-      set({ isLoadingChannels: false });
+      if (!silent) set({ isLoadingChannels: false });
     }
   },
 
@@ -314,13 +331,19 @@ export const useCommunityBotStore = create<CommunityBotState>()((set, get) => ({
     }
   },
 
-  applyChannelStatus: (update) =>
+  applyChannelStatus: (update) => {
+    const previousQr = get().qrDataUrl;
+    // Only AWAITING_QR keeps a QR; any other state drops it.
+    const nextQr =
+      update.qrDataUrl ?? (update.status === "AWAITING_QR" ? previousQr : null);
+
     set({
       channels: get().channels.map((channel) =>
         channel.id === update.channelId
           ? {
               ...channel,
               status: update.status,
+              qrDataUrl: nextQr,
               externalIdentity:
                 update.externalIdentity ?? channel.externalIdentity,
               lastError: update.error ?? null,
@@ -331,9 +354,13 @@ export const useCommunityBotStore = create<CommunityBotState>()((set, get) => ({
             }
           : channel,
       ),
-      // Only AWAITING_QR keeps a QR; any other state drops it.
-      qrDataUrl:
-        update.qrDataUrl ??
-        (update.status === "AWAITING_QR" ? get().qrDataUrl : null),
-    }),
+      qrDataUrl: nextQr,
+      qrReceivedAt:
+        nextQr && nextQr !== previousQr
+          ? Date.now()
+          : nextQr
+            ? get().qrReceivedAt
+            : null,
+    });
+  },
 }));
