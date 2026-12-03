@@ -8,6 +8,7 @@ import { CreditService } from "@creator-hub/billing";
 import { prisma } from "@creator-hub/database";
 import { Logger } from "@creator-hub/shared-utils";
 import { PlatformUsageLogger } from "@creator-hub/analytics";
+import type { AIRequest } from "@creator-hub/shared-types";
 import { Readable } from "stream";
 import { StyleInjectionService } from "./style-injection.service";
 
@@ -192,12 +193,14 @@ export class ScriptWriterService {
       const provider = streamingProvider || fallbackProvider;
       const supportsStreaming = !!streamingProvider;
 
-      const aiRequest = {
-        taskType: "text-generation" as const,
-        prompt: `${systemPrompt}\n\nTema: ${params.topic}`,
+      const aiRequest: AIRequest = {
+        taskType: "text-generation",
+        model: params.model as AIRequest["model"],
+        prompt: params.topic,
         parameters: {
           temperature: params.temperature ?? 0.7,
           maxTokens: params.maxTokens ?? 4000,
+          systemPrompt,
         },
       };
 
@@ -214,6 +217,8 @@ export class ScriptWriterService {
               content: chunk.content,
             });
             stream.push(`data: ${data}\n\n`);
+          } else if (chunk.type === "error") {
+            throw new Error(chunk.error || "AI provider error");
           } else if (chunk.type === "done") {
             break;
           }

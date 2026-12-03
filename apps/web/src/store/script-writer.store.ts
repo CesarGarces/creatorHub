@@ -50,7 +50,7 @@ interface ScriptWriterState {
   scriptsLoaded: boolean;
 
   sendMessage: (text: string, settings: ModelSettings) => Promise<void>;
-  fetchScripts: () => Promise<void>;
+  fetchScripts: (force?: boolean) => Promise<void>;
   selectScript: (scriptId: string) => Promise<void>;
   deleteScript: (scriptId: string) => Promise<void>;
   setConfig: (config: Partial<ScriptConfig>) => void;
@@ -173,7 +173,7 @@ export const useScriptWriterStore = create<ScriptWriterState>()((set, get) => ({
                   ),
                   isGenerating: false,
                 }));
-                get().fetchScripts();
+                get().fetchScripts(true);
                 break;
 
               case "error":
@@ -233,7 +233,7 @@ export const useScriptWriterStore = create<ScriptWriterState>()((set, get) => ({
                 ),
                 isGenerating: false,
               }));
-              get().fetchScripts();
+              get().fetchScripts(true);
             } else if (event.type === "error") {
               set((state) => ({
                 messages: state.messages.map((msg) =>
@@ -259,6 +259,16 @@ export const useScriptWriterStore = create<ScriptWriterState>()((set, get) => ({
           }
         }
       }
+
+      // Guard against a stream that closes without a `done`/`error` event:
+      // otherwise the assistant bubble stays "streaming" and `isGenerating`
+      // blocks every future send.
+      set((state) => ({
+        messages: state.messages.map((msg) =>
+          msg.id === assistantMessage.id ? { ...msg, isStreaming: false } : msg,
+        ),
+        isGenerating: false,
+      }));
     } catch (error: unknown) {
       const message = localizeError(error, "scriptWriter.failed");
       set((state) => ({
@@ -277,8 +287,8 @@ export const useScriptWriterStore = create<ScriptWriterState>()((set, get) => ({
     }
   },
 
-  fetchScripts: async () => {
-    if (get().scriptsLoaded) return;
+  fetchScripts: async (force = false) => {
+    if (!force && get().scriptsLoaded) return;
     try {
       const response = await api.get<{
         success: boolean;

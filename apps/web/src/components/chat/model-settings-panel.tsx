@@ -7,6 +7,7 @@ import type { ModelSettings } from "@/lib/model-settings";
 
 export {
   DEFAULT_MODEL_SETTINGS,
+  SCRIPT_WRITER_DEFAULT_SETTINGS,
   type ModelSettings,
 } from "@/lib/model-settings";
 
@@ -130,7 +131,7 @@ export function ModelSettingsPanel({
               id="tokens-slider"
               type="range"
               min="100"
-              max="1000"
+              max="8000"
               step="50"
               value={settings.maxTokens}
               onChange={(e) =>

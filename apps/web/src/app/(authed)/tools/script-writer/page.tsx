@@ -6,7 +6,7 @@ import { useCreditsStore } from "@/store/credits.store";
 import { cn } from "@creator-hub/ui";
 import {
   ModelSettingsPanel,
-  DEFAULT_MODEL_SETTINGS,
+  SCRIPT_WRITER_DEFAULT_SETTINGS,
   type ModelSettings,
 } from "@/components/chat/model-settings-panel";
 import { VoiceButton, useVoiceButton } from "@/components/voice-button";
@@ -87,7 +87,7 @@ export default function ScriptWriterPage() {
 
   const [input, setInput] = useState("");
   const [settings, setSettings] = useState<ModelSettings>(
-    DEFAULT_MODEL_SETTINGS,
+    SCRIPT_WRITER_DEFAULT_SETTINGS,
   );
   const [showSettings, setShowSettings] = useState(false);
   const [showScriptConfig, setShowScriptConfig] = useState(false);

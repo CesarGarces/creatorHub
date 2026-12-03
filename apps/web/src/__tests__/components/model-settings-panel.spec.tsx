@@ -15,6 +15,7 @@ vi.mock("@/components/provider-select", () => ({
 import {
   DEFAULT_MODEL_SETTINGS,
   ModelSettingsPanel,
+  SCRIPT_WRITER_DEFAULT_SETTINGS,
 } from "@/components/chat/model-settings-panel";
 
 describe("ModelSettingsPanel", () => {
@@ -38,6 +39,12 @@ describe("ModelSettingsPanel", () => {
       temperature: 0.7,
       maxTokens: 300,
     });
+  });
+
+  it("gives the script writer room for reasoning plus output", () => {
+    expect(SCRIPT_WRITER_DEFAULT_SETTINGS.maxTokens).toBeGreaterThanOrEqual(
+      4000,
+    );
   });
 
   it("shows the current values", () => {
@@ -76,11 +83,11 @@ describe("ModelSettingsPanel", () => {
     expect(onUpdate).toHaveBeenCalledWith({ maxTokens: 450 });
   });
 
-  it("bounds max tokens to 100–1000", () => {
+  it("bounds max tokens to 100–8000", () => {
     const slider = screen.getByLabelText("Max Tokens") as HTMLInputElement;
     expect([slider.min, slider.max, slider.step]).toEqual([
       "100",
-      "1000",
+      "8000",
       "50",
     ]);
   });
