@@ -4,6 +4,7 @@ import { BullModule } from "@nestjs/bullmq";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { ThrottlerStorageRedisService } from "@nest-lab/throttler-storage-redis";
 import { APP_GUARD } from "@nestjs/core";
+import { getRedisTlsOptions } from "@creator-hub/shared-utils";
 import { join } from "path";
 
 import { SentryModule } from "./common/sentry";
@@ -78,7 +79,10 @@ import { VoiceAssistantModule } from "@creator-hub/voice-assistant-backend";
 // and restarts (in-memory storage would multiply the effective limit per
 // instance). Redis is already a hard dependency of this app (BullMQ, events).
 const throttlerStorage = process.env.REDIS_URL
-  ? new ThrottlerStorageRedisService(process.env.REDIS_URL)
+  ? new ThrottlerStorageRedisService(
+      process.env.REDIS_URL,
+      getRedisTlsOptions(process.env.REDIS_URL),
+    )
   : new ThrottlerStorageRedisService({
       host: process.env.REDIS_HOST || "localhost",
       port: parseInt(process.env.REDIS_PORT || "6379", 10),
@@ -96,7 +100,10 @@ const throttlerStorage = process.env.REDIS_URL
     }),
     BullModule.forRoot({
       connection: process.env.REDIS_URL
-        ? { url: process.env.REDIS_URL }
+        ? {
+            url: process.env.REDIS_URL,
+            ...getRedisTlsOptions(process.env.REDIS_URL),
+          }
         : {
             host: process.env.REDIS_HOST || "localhost",
             port: parseInt(process.env.REDIS_PORT || "6379"),

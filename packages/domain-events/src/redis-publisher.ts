@@ -1,4 +1,5 @@
 import Redis from "ioredis";
+import { getRedisTlsOptions } from "@creator-hub/shared-utils";
 import { DomainEventPublisher } from "./domain-event-publisher";
 
 export class RedisEventPublisher implements DomainEventPublisher {
@@ -8,9 +9,7 @@ export class RedisEventPublisher implements DomainEventPublisher {
     this.redis = new Redis(redisUrl, {
       maxRetriesPerRequest: 3,
       connectTimeout: 15000,
-      ...(redisUrl.startsWith("rediss://")
-        ? { tls: { rejectUnauthorized: false } }
-        : {}),
+      ...getRedisTlsOptions(redisUrl),
       retryStrategy(times) {
         const delay = Math.min(times * 50, 2000);
         return delay;

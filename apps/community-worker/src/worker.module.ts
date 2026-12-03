@@ -3,6 +3,7 @@ import { ConfigModule } from "@nestjs/config";
 import { BullModule } from "@nestjs/bullmq";
 import { EventEmitterModule } from "@nestjs/event-emitter";
 import { join } from "path";
+import { getRedisTlsOptions } from "@creator-hub/shared-utils";
 import { AIEngineModule } from "@creator-hub/ai-engine";
 import { BillingModule } from "@creator-hub/billing";
 import { DomainEventsModule } from "@creator-hub/domain-events";
@@ -29,7 +30,10 @@ import { ChannelCommandProcessor } from "./processors/channel-command.processor"
     EventEmitterModule.forRoot(),
     BullModule.forRoot({
       connection: process.env.REDIS_URL
-        ? { url: process.env.REDIS_URL }
+        ? {
+            url: process.env.REDIS_URL,
+            ...getRedisTlsOptions(process.env.REDIS_URL),
+          }
         : {
             host: process.env.REDIS_HOST || "localhost",
             port: parseInt(process.env.REDIS_PORT || "6379", 10),

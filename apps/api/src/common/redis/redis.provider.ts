@@ -1,4 +1,5 @@
 import { Provider } from "@nestjs/common";
+import { getRedisTlsOptions } from "@creator-hub/shared-utils";
 import Redis from "ioredis";
 
 export const REDIS_CLIENT = "REDIS_CLIENT";
@@ -16,9 +17,7 @@ export const redisProvider: Provider = {
       return new Redis(url, {
         connectTimeout: 15000,
         maxRetriesPerRequest: null,
-        ...(url.startsWith("rediss://")
-          ? { tls: { rejectUnauthorized: false } }
-          : {}),
+        ...getRedisTlsOptions(url),
       });
     }
 
