@@ -45,6 +45,8 @@ const navItems: NavItem[] = [
     href: "/tools/voice-assistant",
     icon: <AssistantIcon />,
   },
+  // Live games with the audience (first game: Live Roulette, §14j).
+  { labelKey: "games.nav", href: "/games", icon: <GamesIcon /> },
   { labelKey: "nav.assets", href: "/assets", icon: <AssetIcon /> },
   { labelKey: "nav.history", href: "/history", icon: <HistoryIcon /> },
   {
@@ -350,6 +352,32 @@ function AssistantIcon() {
       <path d="M10.7 8.5v7" />
       <path d="M13.3 9.5v5" />
       <path d="M16 11v2" />
+    </svg>
+  );
+}
+
+/** Games: a roulette wheel with its pointer. */
+function GamesIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="12" cy="13" r="8" />
+      <circle cx="12" cy="13" r="1.5" />
+      <path d="M12 5v6.5" />
+      <path d="M12 14.5V21" />
+      <path d="m5.1 9 5.6 3.2" />
+      <path d="m13.3 13.8 5.6 3.2" />
+      <path d="m5.1 17 5.6-3.2" />
+      <path d="m13.3 12.2 5.6-3.2" />
+      <path d="M10 2h4l-2 3z" />
     </svg>
   );
 }

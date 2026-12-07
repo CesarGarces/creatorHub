@@ -86,7 +86,7 @@ importers:
         version: 2.15.4(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       socket.io-client:
         specifier: ^4.8.0
-        version: 4.8.3
+        version: 4.8.3(supports-color@8.1.1)
       sonner:
         specifier: ^2.0.7
         version: 2.0.7(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -346,7 +346,7 @@ importers:
         version: 4.22.2
       socket.io-client:
         specifier: ^4.8.0
-        version: 4.8.3
+        version: 4.8.3(supports-color@8.1.1)
       supertest:
         specifier: ^6.0.0
         version: 6.3.4(supports-color@8.1.1)
@@ -521,6 +521,9 @@ importers:
       '@creator-hub/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@creator-hub/live-engine':
+        specifier: workspace:*
+        version: link:../../packages/live-engine
       '@creator-hub/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -638,7 +641,7 @@ importers:
         version: 19.2.7(react@19.2.7)
       socket.io-client:
         specifier: ^4.8.0
-        version: 4.8.3
+        version: 4.8.3(supports-color@8.1.1)
       sonner:
         specifier: ^2.0.7
         version: 2.0.7(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -1044,7 +1047,7 @@ importers:
         version: 4.8.3
       socket.io-client:
         specifier: ^4.8.0
-        version: 4.8.3
+        version: 4.8.3(supports-color@8.1.1)
       typescript:
         specifier: ^5.5.0
         version: 5.9.3
@@ -14397,7 +14400,7 @@ snapshots:
     dependencies:
       once: 1.4.0
 
-  engine.io-client@6.6.5:
+  engine.io-client@6.6.5(supports-color@8.1.1):
     dependencies:
       '@socket.io/component-emitter': 3.1.2
       debug: 4.4.3(supports-color@8.1.1)
@@ -17249,11 +17252,11 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  socket.io-client@4.8.3:
+  socket.io-client@4.8.3(supports-color@8.1.1):
     dependencies:
       '@socket.io/component-emitter': 3.1.2
       debug: 4.4.3(supports-color@8.1.1)
-      engine.io-client: 6.6.5
+      engine.io-client: 6.6.5(supports-color@8.1.1)
       socket.io-parser: 4.2.6
     transitivePeerDependencies:
       - bufferutil

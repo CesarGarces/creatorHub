@@ -1137,7 +1137,7 @@ export default function ThumbnailGeneratorPage() {
             : editText("saveConfirmDescription", { count: heldCount - 1 })
         }
         confirmLabel={editText("saveConfirm")}
-        cancelLabel={t("common.cancel")}
+        cancelLabel={t("common.actions.cancel")}
         confirmVariant="primary"
       />
 
@@ -1150,7 +1150,7 @@ export default function ThumbnailGeneratorPage() {
         title={editText("clearHistoryTitle")}
         description={editText("clearHistoryDescription")}
         confirmLabel={editText("clearHistoryConfirm")}
-        cancelLabel={t("common.cancel")}
+        cancelLabel={t("common.actions.cancel")}
         confirmVariant="danger"
       />
 
