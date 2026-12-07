@@ -6,7 +6,7 @@ export { EmailVerifiedGuard } from "./guards/email-verified.guard";
 export { PlanGuard, AuthenticatedPlanGuard } from "./guards/plan.guard";
 export { CurrentUser } from "./decorators/current-user.decorator";
 export { Roles } from "./decorators/roles.decorator";
-export { Public } from "./decorators/public.decorator";
+export { Public, IS_PUBLIC_KEY } from "./decorators/public.decorator";
 export { SkipEmailVerification } from "./decorators/skip-email-verification.decorator";
 export { MinPlan, MIN_PLAN_KEY } from "./decorators/min-plan.decorator";
 export type { JwtPayload } from "./interfaces/jwt-payload.interface";

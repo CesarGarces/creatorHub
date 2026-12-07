@@ -54,7 +54,6 @@ export const PENDING_STORIES: string[] = [
   "apps/admin/src/components/dashboard/registrations-chart.tsx",
   "apps/admin/src/components/dashboard/usage-chart.tsx",
   "apps/admin/src/components/models/create-model-modal.tsx",
-  "apps/admin/src/components/models/model-detail-modal.tsx",
   "apps/admin/src/components/users/user-form.tsx",
   "apps/web/src/components/BorderGlow.tsx",
   "apps/web/src/components/animations/liquid-ether-wrapper.tsx",
@@ -81,6 +80,5 @@ export const PENDING_STORIES: string[] = [
   "apps/web/src/components/credit-purchase/CreditPurchaseForm.tsx",
   "apps/web/src/components/legal/legal-document-modal.tsx",
   "apps/web/src/components/legal/legal-modals.tsx",
-  "apps/web/src/components/provider-select.tsx",
   "apps/web/src/components/settings/x-account-card.tsx",
 ];

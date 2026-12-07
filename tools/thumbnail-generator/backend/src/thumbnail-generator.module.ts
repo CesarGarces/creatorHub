@@ -9,6 +9,8 @@ import { ThumbnailService } from "./thumbnail.service";
 import { ThumbnailController } from "./thumbnail.controller";
 import { ThumbnailProcessor } from "./thumbnail.processor";
 import { MarketingEventService } from "./use-cases/marketing-event.service";
+import { HoldService } from "./hold.service";
+import { HoldSweeperService } from "./hold-sweeper.service";
 
 @Module({
   imports: [
@@ -22,7 +24,13 @@ import { MarketingEventService } from "./use-cases/marketing-event.service";
     }),
   ],
   controllers: [ThumbnailController],
-  providers: [ThumbnailService, ThumbnailProcessor, MarketingEventService],
-  exports: [ThumbnailService],
+  providers: [
+    ThumbnailService,
+    ThumbnailProcessor,
+    MarketingEventService,
+    HoldService,
+    HoldSweeperService,
+  ],
+  exports: [ThumbnailService, HoldService],
 })
 export class ThumbnailGeneratorModule {}

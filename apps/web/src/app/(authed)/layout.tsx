@@ -9,6 +9,7 @@ import { AppShellSkeleton } from "@/components/layout/app-shell-skeleton";
 import { useSocketEvents } from "@/hooks/use-socket-events";
 import { useBackgroundPolling } from "@/hooks/use-background-polling";
 import { useSessionValidator } from "@/hooks/use-session-validator";
+import { GuardedRouterProvider } from "@/lib/navigation-guard";
 
 export default function AuthedLayout({
   children,
@@ -51,5 +52,11 @@ export default function AuthedLayout({
   if (!isHydrated || !user) return <AppShellSkeleton />;
   if (!user.emailVerified) return <AppShellSkeleton />;
 
-  return <DashboardLayout>{children}</DashboardLayout>;
+  // router.push/replace below this point ask the page's leave guards first
+  // (e.g. unsaved variations in the thumbnail generator).
+  return (
+    <GuardedRouterProvider>
+      <DashboardLayout>{children}</DashboardLayout>
+    </GuardedRouterProvider>
+  );
 }

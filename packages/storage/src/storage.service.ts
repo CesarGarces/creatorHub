@@ -5,6 +5,7 @@ import {
   GetObjectCommand,
   DeleteObjectCommand,
   ListObjectsCommand,
+  CopyObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { Upload } from "@aws-sdk/lib-storage";
@@ -157,6 +158,29 @@ export class StorageService {
     });
 
     return getSignedUrl(this.s3, command, { expiresIn: expiresInSeconds });
+  }
+
+  /**
+   * Server-side copy inside a bucket (no download/upload round trip), e.g.
+   * promoting a temporary object to its permanent key.
+   */
+  async copy(
+    bucket: string,
+    sourceKey: string,
+    destinationKey: string,
+  ): Promise<{ bucket: string; key: string }> {
+    const encodedSource = sourceKey
+      .split("/")
+      .map((part) => encodeURIComponent(part))
+      .join("/");
+    await this.s3.send(
+      new CopyObjectCommand({
+        Bucket: bucket,
+        CopySource: `${bucket}/${encodedSource}`,
+        Key: destinationKey,
+      }),
+    );
+    return { bucket, key: destinationKey };
   }
 
   async delete(key: string, bucket?: string): Promise<void> {

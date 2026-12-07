@@ -122,6 +122,9 @@ export interface ModelMetadata {
   maxOutputTokens: number | null;
   supportsStreaming: boolean;
   supportsVision: boolean;
+  /** Image models: null = auto-detected, true/false = admin override. */
+  supportsImageToImage?: boolean | null;
+  supportsInpainting?: boolean | null;
   promptPricePer1k: number | null;
   completionPricePer1k: number | null;
   imagePricePerGen: number | null;

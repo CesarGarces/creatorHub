@@ -123,7 +123,8 @@ export interface AIGatewayInterface {
     negativePrompt?: string;
     width?: number;
     height?: number;
-    imageUrl?: string; // For image-to-image
+    imageUrl?: string; // For image-to-image (URL or data URI)
+    aspectRatio?: string;
   }): Promise<GatewayResponse>;
 
   /**

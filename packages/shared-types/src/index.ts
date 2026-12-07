@@ -14,3 +14,5 @@ export * from "./voice-settings.types";
 export * from "./voice-assistant.types";
 export * from "./assistant-action.types";
 export * from "./support.types";
+export * from "./image-capabilities.types";
+export * from "./image-hold.types";

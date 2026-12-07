@@ -1,5 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import { prisma } from "@creator-hub/database";
+import {
+  resolveImageModelCapabilities,
+  type ImageModelCapabilities,
+} from "@creator-hub/shared-types";
 
 export interface ModelResponse {
   id: string;
@@ -14,6 +18,11 @@ export interface ModelResponse {
   supportsVision: boolean;
   description: string | null;
   tags: string[];
+  /**
+   * What an image model can do (text-to-image vs. image-to-image / editing).
+   * Non-image models report every capability as false.
+   */
+  capabilities: ImageModelCapabilities;
 }
 
 export interface ProviderResponse {
@@ -93,6 +102,7 @@ export class AIService {
       supportsVision: m.supportsVision,
       description: m.description,
       tags: m.tags,
+      capabilities: resolveImageModelCapabilities(m),
     }));
   }
 }

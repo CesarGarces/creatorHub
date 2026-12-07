@@ -24,6 +24,20 @@ import {
   type ToolJobUpdatePayload,
 } from "@creator-hub/shared-types";
 
+/**
+ * Whether a job update belongs to the generation the store is tracking.
+ * Updates without ids (or from older servers that sent the image id as the
+ * job id) are accepted as before.
+ */
+export function isCurrentJob(
+  storeJobId: string | null,
+  eventJobId: string | undefined,
+  imageId?: string,
+): boolean {
+  if (!storeJobId || !eventJobId) return true;
+  return eventJobId === storeJobId || (!!imageId && eventJobId === imageId);
+}
+
 interface UseSocketEventsOptions {
   onNotificationNew?: (notification: any) => void;
 }
@@ -82,6 +96,7 @@ export function useSocketEvents(options: UseSocketEventsOptions = {}) {
             imageId?: string;
             translationId?: string;
             videoId?: string;
+            workflowId?: string | null;
           };
 
           if (data.toolId === "video-generator" && payload.url) {
@@ -92,7 +107,13 @@ export function useSocketEvents(options: UseSocketEventsOptions = {}) {
             toast.success(t("jobs.videoReady"));
           } else if (payload.url) {
             const genStore = useGenerationStore.getState();
-            if (genStore.toolId === data.toolId) {
+            if (
+              genStore.toolId === data.toolId &&
+              isCurrentJob(genStore.jobId, data.jobId, payload.imageId) &&
+              // A late result of a discarded/saved session is not shown.
+              (!payload.workflowId ||
+                payload.workflowId === genStore.workflowId)
+            ) {
               setRevealing(payload.url, payload.imageId || "");
               setReady();
               fetchBalance();
@@ -132,7 +153,10 @@ export function useSocketEvents(options: UseSocketEventsOptions = {}) {
             }
           } else {
             const genStore = useGenerationStore.getState();
-            if (genStore.toolId === data.toolId) {
+            if (
+              genStore.toolId === data.toolId &&
+              isCurrentJob(genStore.jobId, data.jobId)
+            ) {
               const reason = localizeError(
                 payload.error,
                 "jobs.generationFailed",

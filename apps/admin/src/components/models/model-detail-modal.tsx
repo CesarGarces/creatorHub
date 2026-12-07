@@ -15,6 +15,7 @@ import {
   Input,
   Switch,
 } from "@creator-hub/ui";
+import { resolveImageModelCapabilities } from "@creator-hub/shared-types";
 import type { ModelMetadata } from "@/types";
 import { useI18n } from "@/i18n/i18n-provider";
 import { MODEL_TASK_TYPES } from "@/lib/model-form";
@@ -27,6 +28,15 @@ interface ModelDetailModalProps {
 }
 
 const TASK_TYPES = MODEL_TASK_TYPES;
+
+/** Tri-state capability override: auto-detect, force on, force off. */
+type CapabilityOverride = "auto" | "yes" | "no";
+
+const toOverride = (value: boolean | null | undefined): CapabilityOverride =>
+  value === true ? "yes" : value === false ? "no" : "auto";
+
+const fromOverride = (value: CapabilityOverride): boolean | null =>
+  value === "yes" ? true : value === "no" ? false : null;
 
 const taskTypeColor: Record<string, string> = {
   "image-generation": "bg-purple-100 text-purple-700",
@@ -58,6 +68,8 @@ export function ModelDetailModal({
   const [isActive, setIsActive] = useState(true);
   const [tier, setTier] = useState<"FREE" | "PRO">("FREE");
   const [taskType, setTaskType] = useState("text-generation");
+  const [imageToImage, setImageToImage] = useState<CapabilityOverride>("auto");
+  const [inpainting, setInpainting] = useState<CapabilityOverride>("auto");
 
   useEffect(() => {
     if (!open || !modelId) {
@@ -75,6 +87,8 @@ export function ModelDetailModal({
         setIsActive(res.data.isActive);
         setTier(res.data.tier);
         setTaskType(res.data.taskType);
+        setImageToImage(toOverride(res.data.supportsImageToImage));
+        setInpainting(toOverride(res.data.supportsInpainting));
       })
       .catch(() => {
         toast.error(t("models.detail.loadFailed"));
@@ -93,6 +107,10 @@ export function ModelDetailModal({
         profitMargin,
         tier,
         taskType,
+        ...(taskType === "image-generation" && {
+          supportsImageToImage: fromOverride(imageToImage),
+          supportsInpainting: fromOverride(inpainting),
+        }),
       });
       toast.success(t("models.detail.updated"));
       onSaved();
@@ -105,6 +123,28 @@ export function ModelDetailModal({
   };
 
   const tierVariant = model?.tier === "PRO" ? "premium" : "free";
+
+  // What the platform would detect on its own ("Auto").
+  const detected = model
+    ? resolveImageModelCapabilities({
+        ...model,
+        taskType,
+        supportsImageToImage: null,
+        supportsInpainting: null,
+      })
+    : null;
+  const effective = model
+    ? resolveImageModelCapabilities({
+        ...model,
+        taskType,
+        supportsImageToImage: fromOverride(imageToImage),
+        supportsInpainting: fromOverride(inpainting),
+      })
+    : null;
+  const yesNo = (value: boolean) =>
+    value
+      ? tOptional("models.detail.capabilityYes", "Yes")
+      : tOptional("models.detail.capabilityNo", "No");
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -206,6 +246,65 @@ export function ModelDetailModal({
                   ))}
                 </select>
               </div>
+
+              {taskType === "image-generation" && detected && (
+                <div className="space-y-3 rounded-md border border-border bg-surface p-3">
+                  <p className="text-xs text-text-muted">
+                    {tOptional(
+                      "models.detail.imageCapabilitiesHint",
+                      "Image-to-image lets users edit a variation or a reference image with this model. Auto uses what the platform detects for this provider and model.",
+                    )}
+                  </p>
+                  {(
+                    [
+                      {
+                        id: "imageToImage",
+                        label: tOptional(
+                          "models.detail.imageToImage",
+                          "Image-to-image / editing",
+                        ),
+                        value: imageToImage,
+                        set: setImageToImage,
+                        auto: detected.imageToImage,
+                      },
+                      {
+                        id: "inpainting",
+                        label: tOptional(
+                          "models.detail.inpainting",
+                          "Inpainting (masks)",
+                        ),
+                        value: inpainting,
+                        set: setInpainting,
+                        auto: detected.inpainting,
+                      },
+                    ] as const
+                  ).map((cap) => (
+                    <div key={cap.id} className="space-y-1.5">
+                      <label
+                        htmlFor={`model-cap-${cap.id}`}
+                        className="text-sm font-medium text-text"
+                      >
+                        {cap.label}
+                      </label>
+                      <select
+                        id={`model-cap-${cap.id}`}
+                        value={cap.value}
+                        onChange={(e) =>
+                          cap.set(e.target.value as CapabilityOverride)
+                        }
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text outline-none focus:ring-2 focus:ring-primary"
+                      >
+                        <option value="auto">
+                          {tOptional("models.detail.capabilityAuto", "Auto")} (
+                          {yesNo(cap.auto)})
+                        </option>
+                        <option value="yes">{yesNo(true)}</option>
+                        <option value="no">{yesNo(false)}</option>
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <label className="text-sm font-medium text-text">
@@ -319,6 +418,16 @@ export function ModelDetailModal({
                   {t("models.detail.vision")}
                 </span>
               </div>
+              {effective?.textToImage && (
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`h-2 w-2 rounded-full ${effective.imageToImage ? "bg-emerald-500" : "bg-gray-300"}`}
+                  />
+                  <span className="text-text-muted">
+                    {tOptional("models.detail.imageToImageShort", "Img2img")}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         ) : null}

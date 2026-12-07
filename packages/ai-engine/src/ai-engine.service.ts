@@ -90,6 +90,8 @@ export class AIEngineService {
                 height: (request.parameters?.height as number) || 1024,
                 aspectRatio: request.parameters?.aspectRatio as string,
                 model: request.model,
+                imageUrl: request.parameters?.imageUrl as string | undefined,
+                strength: request.parameters?.strength as number | undefined,
               })
             : request.taskType === "video-generation" && provider.generateVideo
               ? await provider.generateVideo(request)
@@ -188,7 +190,10 @@ export class AIEngineService {
       aspectRatio?: string;
       userId?: string;
       toolId?: string;
+      /** Source image (data URI or URL) for image-to-image editing. */
       imageUrl?: string;
+      /** Denoising strength for img2img models (0–1). */
+      strength?: number;
     },
   ): Promise<AIResponse> {
     return this.execute({
@@ -202,6 +207,7 @@ export class AIEngineService {
         height: options.height || 1024,
         aspectRatio: options.aspectRatio,
         imageUrl: options.imageUrl,
+        strength: options.strength,
       },
       userId: options.userId,
       toolId: options.toolId,

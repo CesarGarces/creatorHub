@@ -155,6 +155,8 @@ export function useBackgroundPolling() {
         const statusRes = await api.get<{
           status: string;
           failedReason?: string;
+          /** The job's own (held) image, when the API reports it. */
+          result?: { imageId: string; url: string; workflowId?: string | null };
         }>(`/tools/${toolId}/jobs/${jobId}/status`);
 
         if (statusRes.status === "completed") {
@@ -182,6 +184,19 @@ export function useBackgroundPolling() {
               videoSetReady();
               fetchBalance();
               toast.success(t("jobs.videoReady"));
+            }
+          } else if (statusRes.result?.url) {
+            // Held results aren't in the assets list: use the job's own.
+            const genStore = useGenerationStore.getState();
+            const { result } = statusRes;
+            if (
+              !result.workflowId ||
+              result.workflowId === genStore.workflowId
+            ) {
+              setRevealing(result.url, result.imageId);
+              setReady();
+              fetchBalance();
+              toast.success(t("jobs.generationReady"));
             }
           } else {
             const imagesRes = await api.get<{ data: any[] }>(

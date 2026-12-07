@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useLeaveGuard } from "@/hooks/use-leave-guard";
+import {
+  __resetNavigationGuardsForTests,
+  guardRouter,
+} from "@/lib/navigation-guard";
 import { routerMock } from "./mocks/next-navigation";
 
 function Harness({
@@ -96,5 +100,60 @@ describe("useLeaveGuard", () => {
     render(<Harness active={false} onLeave={vi.fn()} />);
     fireEvent.click(screen.getByText("Dashboard"));
     expect(screen.getByTestId("pending").textContent).toBe("none");
+  });
+
+  describe("programmatic navigation (router.push / replace)", () => {
+    // What components under GuardedRouterProvider get from useRouter().
+    const appRouter = () => guardRouter(routerMock as any);
+
+    beforeEach(() => __resetNavigationGuardsForTests());
+
+    it("holds router.push for confirmation, then navigates once", () => {
+      const onLeave = vi.fn();
+      render(<Harness active onLeave={onLeave} />);
+
+      act(() => appRouter().push("/credits"));
+      expect(routerMock.push).not.toHaveBeenCalled();
+      expect(screen.getByTestId("pending").textContent).toBe("/credits");
+
+      act(() => {
+        fireEvent.click(screen.getByText("Leave"));
+      });
+      expect(onLeave).toHaveBeenCalledTimes(1);
+      expect(routerMock.push).toHaveBeenCalledTimes(1);
+      expect(routerMock.push).toHaveBeenCalledWith("/credits");
+    });
+
+    it("keeps replace as replace after confirming", () => {
+      render(<Harness active onLeave={vi.fn()} />);
+      act(() => appRouter().replace("/dashboard?x=1"));
+      act(() => {
+        fireEvent.click(screen.getByText("Leave"));
+      });
+      expect(routerMock.replace).toHaveBeenCalledWith("/dashboard?x=1");
+      expect(routerMock.push).not.toHaveBeenCalled();
+    });
+
+    it("staying cancels the programmatic navigation", () => {
+      render(<Harness active onLeave={vi.fn()} />);
+      act(() => appRouter().push("/assets"));
+      fireEvent.click(screen.getByText("Stay"));
+      expect(screen.getByTestId("pending").textContent).toBe("none");
+      expect(routerMock.push).not.toHaveBeenCalled();
+    });
+
+    it("ignores same-page navigation and inactive guards", () => {
+      const { rerender } = render(<Harness active onLeave={vi.fn()} />);
+      act(() =>
+        appRouter().replace(
+          `${window.location.pathname}${window.location.search}#top`,
+        ),
+      );
+      expect(routerMock.replace).toHaveBeenCalledTimes(1);
+
+      rerender(<Harness active={false} onLeave={vi.fn()} />);
+      act(() => appRouter().push("/assets"));
+      expect(routerMock.push).toHaveBeenCalledWith("/assets", undefined);
+    });
   });
 });

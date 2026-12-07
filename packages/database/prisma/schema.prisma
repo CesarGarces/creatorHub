@@ -81,6 +81,7 @@ model User {
   chatSettings         ChatSettings?
   creditTxns           CreditTransaction[]
   images               GeneratedImage[]
+  heldImages           HeldImage[]
   marketingEvents      MarketingEvent[]
   creditEmailLogs      CreditEmailLog[]
   notifications        Notification[]
@@ -403,6 +404,13 @@ model ModelMetadata {
   maxOutputTokens   Int?
   supportsStreaming Boolean  @default(false)
   supportsVision    Boolean  @default(false)
+  /// Image models: accepts a source/reference image (image-to-image / edit).
+  /// null = inferred from provider + model (see resolveImageModelCapabilities
+  /// in @creator-hub/shared-types); true/false = admin override. Provider
+  /// sync never writes it.
+  supportsImageToImage Boolean?
+  /// Image models: supports masked inpainting. null = not declared.
+  supportsInpainting   Boolean?
 
   // Pricing (from provider API, USD)
   promptPricePer1k      Float?
@@ -516,11 +524,54 @@ model GeneratedImage {
   type            GeneratedAssetType @default(IMAGE)
   likeCount       Int                @default(0)
   viewCount       Int                @default(0)
+  /// Image this one was edited from (image-to-image). Builds the variation
+  /// tree; cleared if the parent is deleted.
+  parentImageId   String?
   likes           AssetLike[]
   file            File?              @relation(fields: [fileId], references: [id])
   providerRef     Provider?          @relation(fields: [providerId], references: [id])
   tool            Tool?              @relation(fields: [toolId], references: [id])
   user            User               @relation(fields: [userId], references: [id])
+  parent          GeneratedImage?    @relation("ImageLineage", fields: [parentImageId], references: [id], onDelete: SetNull)
+  children        GeneratedImage[]   @relation("ImageLineage")
+
+  @@index([parentImageId])
+}
+
+/// Temporary result of an iterative image generation (the "hold"). It is
+/// NOT an asset: it lives under the `holds/` storage prefix and only
+/// becomes a GeneratedImage when the user saves it ("Save asset"). The rest
+/// of its workflow is discarded then, when the user leaves the generator,
+/// or by the sweeper once `expiresAt` passes.
+model HeldImage {
+  id             String   @id @default(cuid())
+  userId         String
+  toolId         String
+  /// Client-generated id of the generation session (variation sequence).
+  workflowId     String
+  /// Held image this one was edited from. Not a foreign key: it may be
+  /// discarded while its children are still being generated.
+  parentId       String?
+  bucket         String
+  key            String
+  mimeType       String
+  prompt         String
+  negativePrompt String?
+  provider       String
+  model          String
+  providerId     String?
+  isProModel     Boolean  @default(false)
+  width          Int
+  height         Int
+  credits        Int
+  /// Edit details (source kind, edit mode, strength, saved-asset parent).
+  metadata       Json?
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, workflowId])
+  @@index([expiresAt])
 }
 
 model AssetLike {

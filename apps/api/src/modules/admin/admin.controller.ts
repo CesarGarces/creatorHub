@@ -413,6 +413,9 @@ export class AdminController {
       profitMargin?: number;
       tier?: string;
       taskType?: string;
+      /** Image models: null = infer, true/false = override. */
+      supportsImageToImage?: boolean | null;
+      supportsInpainting?: boolean | null;
     },
   ): Promise<any> {
     return this.adminService.updateModelConfig(id, config);

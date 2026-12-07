@@ -6,6 +6,9 @@ import type {
   AIProvider,
 } from "@creator-hub/shared-types";
 import type { ImageGenerationOptions } from "./provider.interface";
+import { extensionForMime, loadImageInput } from "./image-input";
+
+const DEFAULT_STRENGTH = 0.6;
 
 export class StabilityAIProvider extends AIProviderBase {
   readonly name: AIProvider = "stability-ai";
@@ -19,6 +22,8 @@ export class StabilityAIProvider extends AIProviderBase {
       width: (request.parameters?.width as number) || 1024,
       height: (request.parameters?.height as number) || 1024,
       aspectRatio: request.parameters?.aspectRatio as string,
+      imageUrl: request.parameters?.imageUrl as string | undefined,
+      strength: request.parameters?.strength as number | undefined,
     });
   }
 
@@ -28,7 +33,25 @@ export class StabilityAIProvider extends AIProviderBase {
     if (options.negativePrompt) {
       formData.append("negative_prompt", options.negativePrompt);
     }
-    formData.append("aspect_ratio", options.aspectRatio || "16:9");
+    if (options.imageUrl) {
+      // SD3 image-to-image: the output keeps the source's aspect ratio, and
+      // `strength` sets how much of the source is re-noised (0 = keep, 1 = replace).
+      const source = await loadImageInput(options.imageUrl);
+      formData.append("mode", "image-to-image");
+      formData.append(
+        "image",
+        new Blob([source.buffer], { type: source.mimeType }),
+        `source.${extensionForMime(source.mimeType)}`,
+      );
+      const strength =
+        typeof options.strength === "number" &&
+        Number.isFinite(options.strength)
+          ? Math.min(1, Math.max(0, options.strength))
+          : DEFAULT_STRENGTH;
+      formData.append("strength", String(strength));
+    } else {
+      formData.append("aspect_ratio", options.aspectRatio || "16:9");
+    }
     formData.append("output_format", "png");
 
     const response = await fetch(

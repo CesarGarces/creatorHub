@@ -83,11 +83,15 @@ export class ThumbnailListenerService implements OnModuleInit, OnModuleDestroy {
       const payload: ThumbnailReadyPayload = {
         url,
         imageId: event.imageId,
+        parentImageId: event.parentImageId ?? null,
+        workflowId: event.workflowId ?? null,
+        held: event.held ?? false,
       };
 
       this.gateway.emitToUser(event.userId, "tool_job_updated", {
         toolId: "thumbnail-generator",
-        jobId: event.imageId,
+        // Older workers didn't send the job id: fall back to the image id.
+        jobId: event.jobId || event.imageId,
         status: "completed",
         payload,
       } satisfies ToolJobUpdatePayload);

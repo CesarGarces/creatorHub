@@ -57,3 +57,14 @@ export {
 
 // Multimodal (vision) input
 export { buildUserMessageContent } from "./providers/message-content";
+
+// Image-to-image source handling
+export {
+  loadImageInput,
+  parseImageDataUri,
+  extensionForMime,
+  imageToImageUnsupported,
+  SourceImageError,
+  MAX_SOURCE_IMAGE_BYTES,
+  type LoadedImage,
+} from "./providers/image-input";

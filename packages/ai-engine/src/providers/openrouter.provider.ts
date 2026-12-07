@@ -130,6 +130,7 @@ export class OpenRouterProvider extends AIProviderBase {
       width: options.width || 1024,
       height: options.height || 1024,
       imageUrl: options.imageUrl,
+      aspectRatio: options.aspectRatio,
     });
 
     const latency = Date.now() - startTime;

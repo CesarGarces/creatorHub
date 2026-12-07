@@ -6,6 +6,7 @@ import type {
   AIProvider,
 } from "@creator-hub/shared-types";
 import type { ImageGenerationOptions } from "./provider.interface";
+import { imageToImageUnsupported } from "./image-input";
 
 export class ZImageTurboProvider extends AIProviderBase {
   readonly name: AIProvider = "z-image-turbo";
@@ -23,6 +24,9 @@ export class ZImageTurboProvider extends AIProviderBase {
   }
 
   async generateImage(options: ImageGenerationOptions): Promise<AIResponse> {
+    if (options.imageUrl) {
+      throw imageToImageUnsupported("Z-Image-Turbo");
+    }
     const image_size = `${options.width || 1024}x${options.height || 1024}`;
     const response = await fetch(
       "https://api.siliconflow.com/v1/images/generations",

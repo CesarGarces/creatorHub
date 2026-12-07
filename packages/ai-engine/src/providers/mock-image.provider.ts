@@ -35,7 +35,11 @@ export class MockImageProvider extends AIProviderBase {
       model: "mock-model",
       output: {
         type: "image",
-        url: `https://via.placeholder.com/${options.width || 1024}x${options.height || 1024}.png?text=Mock+Thumbnail`,
+        url: `https://via.placeholder.com/${options.width || 1024}x${options.height || 1024}.png?text=${
+          options.imageUrl
+            ? `Mock+Edit+${Math.round((options.strength ?? 0.6) * 100)}`
+            : "Mock+Thumbnail"
+        }`,
         width: options.width || 1024,
         height: options.height || 1024,
       },

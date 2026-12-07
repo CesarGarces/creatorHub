@@ -1,4 +1,16 @@
 const FRIENDLY_PATTERNS: Array<{ patterns: string[]; message: string }> = [
+  // Image-to-image: checked first so provider noise in the raw error (e.g.
+  // "limit") can't shadow the actionable message.
+  {
+    patterns: ["image_to_image_unsupported", "does not support image-to-image"],
+    message:
+      "This model can't edit images. Pick a model that supports image editing, or remove the source image. Your credits are safe.",
+  },
+  {
+    patterns: ["source image error"],
+    message:
+      "We couldn't load the source image. Select the variation again or re-upload the reference image. Your credits are safe.",
+  },
   {
     patterns: [
       "429",

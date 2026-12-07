@@ -65,6 +65,24 @@ interface OpenRouterImageResponse {
   };
 }
 
+/** Chat completion that returns generated images (image output modality). */
+interface OpenRouterChatImageResponse {
+  id: string;
+  model?: string;
+  choices?: Array<{
+    message?: {
+      content?: string | null;
+      images?: Array<{ type?: string; image_url?: { url?: string } }>;
+    };
+    finish_reason?: string;
+  }>;
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+  };
+}
+
 // ──────────────────────────────────────────────
 // TASK TYPE MAPPING
 // ──────────────────────────────────────────────
@@ -330,7 +348,14 @@ export class OpenRouterGateway implements AIGatewayInterface {
     width?: number;
     height?: number;
     imageUrl?: string;
+    aspectRatio?: string;
   }): Promise<GatewayResponse> {
+    // Image-to-image: the images endpoint can't take an input image, so
+    // editing goes through chat completions with image output.
+    if (params.imageUrl) {
+      return this.imageEdit({ ...params, imageUrl: params.imageUrl });
+    }
+
     const startTime = Date.now();
 
     // Always use dedicated image generation endpoint
@@ -385,6 +410,90 @@ export class OpenRouterGateway implements AIGatewayInterface {
           }
         : undefined,
       rawResponse: data as unknown as Record<string, unknown>,
+    };
+  }
+
+  /**
+   * Image editing (image-to-image) with multimodal image models such as
+   * Gemini image: send the source image plus the instruction, and ask for
+   * an image back (`modalities: ["image", "text"]`).
+   */
+  async imageEdit(params: {
+    model: string;
+    prompt: string;
+    imageUrl: string;
+    negativePrompt?: string;
+    aspectRatio?: string;
+  }): Promise<GatewayResponse> {
+    const startTime = Date.now();
+
+    const instruction = params.negativePrompt
+      ? `${params.prompt}\n\nAvoid: ${params.negativePrompt}`
+      : params.prompt;
+
+    const body: Record<string, unknown> = {
+      model: params.model,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: instruction },
+            { type: "image_url", image_url: { url: params.imageUrl } },
+          ],
+        },
+      ],
+      modalities: ["image", "text"],
+    };
+    if (params.aspectRatio) {
+      body.image_config = { aspect_ratio: params.aspectRatio };
+    }
+
+    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.config.apiKey}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": process.env.APP_URL || "https://creatorhub.app",
+        "X-Title": "Creator Hub",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(this.config.timeout || 120_000),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`OpenRouter API error ${response.status}: ${errorText}`);
+    }
+
+    const data = (await response.json()) as OpenRouterChatImageResponse;
+    const choice = data.choices?.[0];
+    const imageUrl = choice?.message?.images?.find((i) => i.image_url?.url)
+      ?.image_url?.url;
+
+    if (!imageUrl) {
+      throw new Error(
+        `IMAGE_TO_IMAGE_UNSUPPORTED: ${params.model} returned no edited image. The model may not support image editing.`,
+      );
+    }
+
+    this.logger.info("Image edit completed", {
+      model: params.model,
+      latency: Date.now() - startTime,
+    });
+
+    return {
+      id: data.id,
+      model: data.model || params.model,
+      imageUrl,
+      finishReason: choice?.finish_reason,
+      usage: data.usage
+        ? {
+            promptTokens: data.usage.prompt_tokens,
+            completionTokens: data.usage.completion_tokens,
+            totalTokens: data.usage.total_tokens,
+          }
+        : undefined,
+      rawResponse: { id: data.id, model: data.model },
     };
   }
 

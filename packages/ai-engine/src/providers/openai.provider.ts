@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import OpenAI, { toFile } from "openai";
 import { AIProviderBase } from "./ai-provider.base";
 import type {
   AIRequest,
@@ -7,6 +7,14 @@ import type {
   AIProvider,
 } from "@creator-hub/shared-types";
 import type { ImageGenerationOptions } from "./provider.interface";
+import {
+  extensionForMime,
+  imageToImageUnsupported,
+  loadImageInput,
+} from "./image-input";
+
+/** Models served by `/images/edits` (image-to-image). */
+const OPENAI_EDIT_MODELS = new Set<string>(["gpt-image-1", "dall-e-2"]);
 
 type OpenAIImageModel = "gpt-image-1" | "dall-e-2" | "dall-e-3";
 
@@ -78,6 +86,10 @@ export class OpenAIImageProvider extends AIProviderBase {
   async generateImage(options: ImageGenerationOptions): Promise<AIResponse> {
     const model = this.resolveImageModel(options.model);
 
+    if (options.imageUrl) {
+      return this.editImage(model, options);
+    }
+
     try {
       const size = this.getSizeForModel(model, options.width, options.height);
       const response = await this.getClient().images.generate({
@@ -104,6 +116,56 @@ export class OpenAIImageProvider extends AIProviderBase {
         output: {
           type: "image",
           url,
+          width: options.width || 1024,
+          height: options.height || 1024,
+        } as const,
+        usage: { credits: this.getCreditsForModel(model) },
+        latency: 0,
+      };
+    } catch (error) {
+      throw this.handleOpenAIError(error);
+    }
+  }
+
+  /** Image-to-image: edits the source image following the prompt. */
+  private async editImage(
+    model: OpenAIImageModel,
+    options: ImageGenerationOptions,
+  ): Promise<AIResponse> {
+    if (!OPENAI_EDIT_MODELS.has(model)) {
+      throw imageToImageUnsupported(model);
+    }
+
+    const source = await loadImageInput(options.imageUrl!);
+
+    try {
+      const image = await toFile(
+        source.buffer,
+        `source.${extensionForMime(source.mimeType)}`,
+        { type: source.mimeType },
+      );
+      const size = this.getSizeForModel(model, options.width, options.height);
+      const response = await this.getClient().images.edit({
+        model,
+        image,
+        prompt: options.prompt,
+        n: 1,
+        // Edit models only produce the square sizes getSizeForModel returns.
+        size: size as "256x256" | "512x512" | "1024x1024",
+      });
+
+      const result = response.data?.[0];
+      if (!result?.url && !result?.b64_json) {
+        throw new Error("OpenAI returned no edited image data.");
+      }
+
+      return {
+        id: response.created.toString(),
+        provider: this.name,
+        model,
+        output: {
+          type: "image",
+          url: result.url || `data:image/png;base64,${result.b64_json}`,
           width: options.width || 1024,
           height: options.height || 1024,
         } as const,

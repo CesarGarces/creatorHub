@@ -1,22 +1,78 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useToolsStore } from "@/store/tools.store";
 import { useCreditsStore } from "@/store/credits.store";
-import { useGenerationStore } from "@/store/generation.store";
+import {
+  selectHasUnsavedHold,
+  useGenerationStore,
+  type PendingGeneration,
+} from "@/store/generation.store";
+import { HoldStatusBar } from "@/components/thumbnail/hold-status-bar";
+import { useLeaveGuard } from "@/hooks/use-leave-guard";
+import {
+  discardWorkflow,
+  discardWorkflowOnLeave,
+  flushPendingWorkflowDiscards,
+  saveHeldImage,
+} from "@/lib/thumbnail/hold-api";
 import api from "@/lib/api";
-import { Button, Badge, EmptyState, LoadingSpinner } from "@creator-hub/ui";
+import {
+  ActionConfirmDialog,
+  Button,
+  Badge,
+  EmptyState,
+  LoadingSpinner,
+} from "@creator-hub/ui";
 import { TopBar } from "@/components/layout/top-bar";
 import { LiquidEtherBackground } from "@/components/animations";
 import { UpgradeModal } from "@/components/modals/upgrade-modal";
 import { useToolQueryParams } from "@/hooks/use-tool-query-params";
-import { ProviderSelect } from "@/components/provider-select";
+import {
+  MODEL_SETTINGS_HREF,
+  ProviderSelect,
+  type ModelOption,
+} from "@/components/provider-select";
+import { SourceImagePanel } from "@/components/thumbnail/source-image-panel";
+import { VariationsDrawer } from "@/components/thumbnail/variations-drawer";
+import { useThumbnailEditText } from "@/hooks/use-thumbnail-edit-text";
+import { getLineage } from "@/lib/thumbnail/variation-tree";
+import {
+  compatibilityGap,
+  getModelCapabilities,
+  pickCompatibleModel,
+} from "@/lib/thumbnail/model-capabilities";
 import { useI18n } from "@/i18n/i18n-provider";
 import { localizeError } from "@/i18n/errors";
 import type { TranslationKey } from "@/i18n/translate";
+
+interface GeneratePayload {
+  prompt: string;
+  negativePrompt?: string;
+  style?: string;
+  provider?: string;
+  width?: number;
+  height?: number;
+  aspectRatio?: string;
+  /** Generation session: results are held under it until one is saved. */
+  workflowId?: string;
+  /** Held variation or saved asset to edit (image-to-image). */
+  parentImageId?: string;
+  /** Uploaded (data URI) or https reference image. */
+  sourceImageUrl?: string;
+  /** Denoising strength for img2img models. */
+  strength?: number;
+}
+
+/** The API rejected the request because the model can't take an image. */
+function isUnsupportedEditError(error: unknown): boolean {
+  const message = (error as { message?: string } | null)?.message ?? "";
+  return /image-to-image|can't edit images/i.test(message);
+}
 
 const stylePresets: { id: string; labelKey: TranslationKey; emoji: string }[] =
   [
@@ -56,37 +112,44 @@ export default function ThumbnailGeneratorPage() {
     isHydrated: creditsHydrated,
     fetchBalance,
   } = useCreditsStore();
-  const imageInputRef = useRef<HTMLInputElement>(null);
   const {
     status,
     resultUrl: imageUrl,
-    resultId: imageId,
     error: generationError,
     prompt,
     negativePrompt,
     style,
     aiProvider,
-    providerSlug,
     width,
     height,
-    sourceImageUrl,
     variations,
+    activeVariationId,
+    editSource,
+    strength,
     setPrompt,
     setNegativePrompt,
     setStyle,
     setAiProvider,
     setProviderSlug,
     setDimensions,
-    setSourceImageUrl,
+    setStrength,
+    setReferenceImage,
+    editActiveVariation,
+    clearEditSource,
+    selectVariation,
+    startFresh,
     startGeneration,
-    setRevealing,
-    setReady,
     setFailed,
-    addVariation,
-    reset,
-    resetAll,
+    workflowId,
+    savedAsset,
+    completeSave,
+    discardHold,
+    editSavedAsset,
   } = useGenerationStore();
-  const lastCompletedRef = useRef<string | null>(null);
+  const hasUnsavedHold = useGenerationStore(selectHasUnsavedHold);
+  const queryClient = useQueryClient();
+  const editText = useThumbnailEditText();
+  const pendingRef = useRef<PendingGeneration | null>(null);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [showVariations, setShowVariations] = useState(false);
 
@@ -125,36 +188,147 @@ export default function ThumbnailGeneratorPage() {
     }
   }, [creditsHydrated, creditsLoading, balance, plan]);
 
-  useEffect(() => {
-    if (
-      status === "READY" &&
-      imageUrl &&
-      lastCompletedRef.current !== imageUrl
-    ) {
-      lastCompletedRef.current = imageUrl;
-      addVariation(imageUrl, imageId || "");
-    }
-  }, [status, imageUrl, imageId, addVariation]);
-
   const _tool = tools.find((t) => t.id === params.id);
-  const [selectedModelCost, setSelectedModelCost] = useState<number>(0);
-  const isProcessing = status === "GENERATING" || status === "REVEALING";
+
+  // ─── Models & capabilities ───────────────────────────────────────────────
+  // The models listed in the selector (user's menu, favorites first).
+  const [menuModels, setMenuModels] = useState<ModelOption[]>([]);
+  const selectedModel = useMemo(
+    () => menuModels.find((m) => m.modelId === aiProvider) ?? null,
+    [menuModels, aiProvider],
+  );
+  const selectedModelCost = selectedModel?.creditCost ?? 0;
+  const capabilities = selectedModel
+    ? getModelCapabilities(selectedModel)
+    : null;
+
+  // ─── Variations & edit source ────────────────────────────────────────────
+  const activeVariation = useMemo(
+    () => variations.find((v) => v.id === activeVariationId) ?? null,
+    [variations, activeVariationId],
+  );
+  const sourceVariation = useMemo(
+    () =>
+      editSource?.kind === "variation"
+        ? (variations.find((v) => v.id === editSource.variationId) ?? null)
+        : null,
+    [variations, editSource],
+  );
+  const lineage = useMemo(
+    () => (sourceVariation ? getLineage(variations, sourceVariation.id) : []),
+    [variations, sourceVariation],
+  );
+  const isEditing = !!editSource;
+  const sourcePreviewUrl =
+    editSource?.kind === "variation"
+      ? (sourceVariation?.url ?? null)
+      : (editSource?.url ?? null);
+
+  // ─── Hold: save one variation as an asset, or discard the session ───────
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [confirmSave, setConfirmSave] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
+
+  // Sessions discarded while a previous page was unloading, if the browser
+  // dropped that request.
+  useEffect(() => {
+    void flushPendingWorkflowDiscards();
+  }, []);
+
+  const saveActiveVariation = async () => {
+    if (!activeVariation?.imageId || saving) return;
+    setSaving(true);
+    try {
+      const { asset, discarded } = await saveHeldImage(activeVariation.imageId);
+      completeSave(asset);
+      setConfirmSave(false);
+      void queryClient.invalidateQueries({ queryKey: ["images"] });
+      toast.success(
+        discarded > 0
+          ? editText("savedToast", { count: discarded })
+          : editText("savedToastOnly"),
+      );
+    } catch (error) {
+      toast.error(
+        localizeError(error, "thumbnail.failed") || editText("saveFailed"),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const requestSave = () => {
+    if (!activeVariation) return;
+    // Saving keeps only this one: confirm when others would be discarded.
+    if (variations.length > 1) setConfirmSave(true);
+    else void saveActiveVariation();
+  };
+
+  const clearHistory = async () => {
+    setClearing(true);
+    try {
+      await discardWorkflow(workflowId);
+      discardHold();
+      setConfirmClear(false);
+      setShowVariations(false);
+    } catch {
+      toast.error(editText("discardFailed"));
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  // Unsaved held variations (or a result on its way): confirm before leaving
+  // — in-app links and router navigation get the dialog below, refresh/close
+  // the browser's prompt. Leaving discards the session server-side.
+  const leave = useLeaveGuard({
+    active: hasUnsavedHold,
+    onLeave: () => {
+      discardWorkflowOnLeave(useGenerationStore.getState().workflowId);
+      discardHold();
+    },
+  });
+  const heldCount = variations.length;
+
+  // The source variation left the history (cleared/pruned): stop editing it.
+  useEffect(() => {
+    if (editSource?.kind === "variation" && !sourceVariation) {
+      clearEditSource();
+    }
+  }, [editSource, sourceVariation, clearEditSource]);
+
+  const compatibleModel = useMemo(
+    () => pickCompatibleModel(menuModels, "imageToImage", plan),
+    [menuModels, plan],
+  );
+  const editGap = useMemo(
+    () => compatibilityGap(menuModels, "imageToImage", plan),
+    [menuModels, plan],
+  );
+  // A source image is set but the selected model can't take it.
+  const editBlocked =
+    isEditing && !!selectedModel && !capabilities?.imageToImage;
+
+  const selectModel = useCallback(
+    (model: ModelOption) => {
+      setAiProvider(model.modelId);
+      setProviderSlug(model.providerSlug);
+    },
+    [setAiProvider, setProviderSlug],
+  );
+
+  // When editing needs a different model we switch automatically (with
+  // undo), and switch back once the user returns to text-to-image.
+  const autoSwitchRef = useRef<{ from: ModelOption; to: string } | null>(null);
 
   const generateMutation = useMutation({
-    mutationFn: async (payload: {
-      prompt: string;
-      negativePrompt?: string;
-      style?: string;
-      provider?: string;
-      width?: number;
-      height?: number;
-      aspectRatio?: string;
-      imageUrl?: string;
-    }) => {
-      return api.post<{ success: boolean; data: { jobId: string } }>(
-        "/tools/thumbnail-generator/generate",
-        payload,
-      );
+    mutationFn: async (payload: GeneratePayload) => {
+      return api.post<{
+        success: boolean;
+        data: { jobId: string; parentImageId?: string | null };
+      }>("/tools/thumbnail-generator/generate", payload);
     },
     onSuccess: (response) => {
       const jobId = response?.data?.jobId;
@@ -162,22 +336,97 @@ export default function ThumbnailGeneratorPage() {
         toast.error(t("toolShared.noJobId"));
         return;
       }
-      lastCompletedRef.current = null;
-      startGeneration("thumbnail-generator", jobId);
+      startGeneration(
+        "thumbnail-generator",
+        jobId,
+        pendingRef.current ?? undefined,
+      );
+      pendingRef.current = null;
     },
     onError: (error: any) => {
+      pendingRef.current = null;
       const message = localizeError(error, "thumbnail.failed");
+      if (isUnsupportedEditError(error)) {
+        // Nothing was generated: keep the canvas, offer a compatible model.
+        toast.error(message, {
+          action: compatibleModel
+            ? {
+                label: editText("switchModel"),
+                onClick: () => selectModel(compatibleModel),
+              }
+            : undefined,
+        });
+        return;
+      }
       setFailed(message);
       toast.error(message);
     },
   });
 
+  const isProcessing =
+    status === "GENERATING" ||
+    status === "REVEALING" ||
+    generateMutation.isPending;
+
+  useEffect(() => {
+    if (!editBlocked || isProcessing || !compatibleModel || !selectedModel) {
+      return;
+    }
+    const from = selectedModel;
+    autoSwitchRef.current = { from, to: compatibleModel.modelId };
+    selectModel(compatibleModel);
+    toast.info(
+      editText("autoSwitched", { model: compatibleModel.displayName }),
+      {
+        id: "thumbnail-model-switch",
+        action: {
+          label: editText("undo"),
+          onClick: () => {
+            autoSwitchRef.current = null;
+            clearEditSource();
+            selectModel(from);
+          },
+        },
+      },
+    );
+  }, [
+    editBlocked,
+    isProcessing,
+    compatibleModel,
+    selectedModel,
+    selectModel,
+    clearEditSource,
+    editText,
+  ]);
+
+  useEffect(() => {
+    const auto = autoSwitchRef.current;
+    if (isEditing || !auto) return;
+    autoSwitchRef.current = null;
+    // The user picked another model meanwhile: respect it.
+    if (aiProvider !== auto.to) return;
+    const from = menuModels.find((m) => m.modelId === auto.from.modelId);
+    if (!from) return;
+    selectModel(from);
+    toast.info(editText("restoredModel", { model: from.displayName }), {
+      id: "thumbnail-model-switch",
+    });
+  }, [isEditing, aiProvider, menuModels, selectModel, editText]);
+
   const handleGenerate = () => {
-    if (!prompt.trim()) return;
+    if (!prompt.trim() || isProcessing) return;
+    if (editBlocked) {
+      toast.error(
+        editText("modelIncompatible", {
+          model: selectedModel?.displayName ?? aiProvider,
+        }),
+      );
+      return;
+    }
     const matchedRatio = aspectRatios.find(
       (ar) => ar.width === width && ar.height === height,
     );
-    const payload: typeof generateMutation.variables = {
+    const payload: GeneratePayload = {
       prompt,
       negativePrompt,
       style,
@@ -185,12 +434,43 @@ export default function ThumbnailGeneratorPage() {
       width,
       height,
       aspectRatio: matchedRatio?.id || "16:9",
+      workflowId,
     };
-    if (sourceImageUrl) {
-      payload.imageUrl = sourceImageUrl;
+    let pending: PendingGeneration = {
+      parentId: null,
+      sourceKind: "text",
+      prompt,
+      modelId: aiProvider || null,
+      width,
+      height,
+    };
+
+    if (editSource?.kind === "variation") {
+      if (!sourceVariation?.imageId) {
+        toast.error(editText("variationMissing"));
+        clearEditSource();
+        return;
+      }
+      payload.parentImageId = sourceVariation.imageId;
+      pending = {
+        ...pending,
+        parentId: sourceVariation.id,
+        sourceKind: "variation",
+      };
+    } else if (editSource?.kind === "asset") {
+      // A saved asset: the new session starts from it (not linked in the tree).
+      payload.parentImageId = editSource.assetId;
+      pending = { ...pending, sourceKind: "asset" };
+    } else if (editSource) {
+      payload.sourceImageUrl = editSource.url;
+      pending = { ...pending, sourceKind: editSource.kind };
     }
-    reset();
-    setSourceImageUrl(null);
+    if (editSource && capabilities?.strength) {
+      payload.strength = strength;
+    }
+
+    // The history is kept: the result is appended (linked to its parent).
+    pendingRef.current = pending;
     generateMutation.reset();
     generateMutation.mutate(payload);
   };
@@ -206,6 +486,7 @@ export default function ThumbnailGeneratorPage() {
           <div className="flex items-center gap-2">
             {variations.length > 0 && (
               <button
+                data-testid="variations-toggle"
                 onClick={() => setShowVariations(!showVariations)}
                 aria-label={t("toolShared.variations")}
                 className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 pointer-coarse:min-h-11 text-sm font-medium transition-all cursor-pointer sm:px-3 ${
@@ -267,7 +548,11 @@ export default function ThumbnailGeneratorPage() {
             <textarea
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder={t("thumbnail.promptPlaceholder")}
+              placeholder={
+                isEditing
+                  ? editText("editPromptPlaceholder")
+                  : t("thumbnail.promptPlaceholder")
+              }
               disabled={isProcessing}
               className="w-full h-32 rounded-lg border border-border bg-surface-elevated px-3 py-2.5 text-sm text-text placeholder:text-text-dim outline-none focus:border-primary focus:ring-1 focus:ring-primary resize-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             />
@@ -370,106 +655,77 @@ export default function ThumbnailGeneratorPage() {
             toolModes={["image"]}
             value={aiProvider}
             onChange={(_modelId, model) => {
-              setAiProvider(model.modelId);
-              setProviderSlug(model.providerSlug);
-              setSelectedModelCost(model.creditCost);
+              // A manual pick replaces any automatic switch.
+              if (autoSwitchRef.current?.to !== model.modelId) {
+                autoSwitchRef.current = null;
+              }
+              selectModel(model);
             }}
+            onModelsChange={setMenuModels}
+            requiredCapability={isEditing ? "imageToImage" : undefined}
             disabled={isProcessing}
             label={t("toolShared.aiProvider")}
           />
 
-          {providerSlug === "siliconflow" && (
-            <div>
-              <label className="block text-sm font-medium text-text-muted mb-3">
-                {t("toolShared.referenceImage")}
-              </label>
-              {sourceImageUrl ? (
-                <div className="relative group">
-                  <img
-                    src={sourceImageUrl}
-                    alt={t("toolShared.referenceAlt")}
-                    className="w-full h-40 object-cover rounded-lg border border-border"
-                  />
-                  <button
-                    onClick={() => setSourceImageUrl(null)}
-                    disabled={isProcessing}
-                    aria-label={t("toolShared.removeImage")}
-                    className="absolute top-2 right-2 p-1.5 pointer-coarse:p-2.5 rounded-full bg-error-solid/80 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity cursor-pointer disabled:cursor-not-allowed"
+          {editBlocked && !compatibleModel && (
+            <div
+              role="alert"
+              className="rounded-lg border border-warning/30 bg-warning/5 p-3 space-y-2"
+            >
+              <p className="text-xs font-medium text-warning">
+                {editText("modelIncompatible", {
+                  model: selectedModel?.displayName ?? aiProvider,
+                })}
+              </p>
+              <p className="text-xs text-text-muted">
+                {editGap === "locked"
+                  ? editText("noCompatibleModelLocked")
+                  : editText("noCompatibleModel")}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {editGap === "locked" ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setShowUpgradeModal(true)}
                   >
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                    >
-                      <line x1="18" y1="6" x2="6" y2="18" />
-                      <line x1="6" y1="6" x2="18" y2="18" />
-                    </svg>
-                  </button>
-                </div>
-              ) : (
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const file = e.dataTransfer.files?.[0];
-                    if (file && file.type.startsWith("image/")) {
-                      const reader = new FileReader();
-                      reader.onload = (ev) =>
-                        setSourceImageUrl(ev.target?.result as string);
-                      reader.readAsDataURL(file);
-                    }
-                  }}
-                  onClick={() => imageInputRef.current?.click()}
-                  className="flex flex-col items-center justify-center gap-2 h-32 rounded-lg border-2 border-dashed border-border hover:border-primary/50 bg-surface-elevated/50 cursor-pointer transition-all"
-                >
-                  <svg
-                    width="24"
-                    height="24"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    className="text-text-dim"
+                    {editText("seePlans")}
+                  </Button>
+                ) : (
+                  <Link
+                    href={MODEL_SETTINGS_HREF}
+                    className="text-xs font-medium text-primary underline underline-offset-2"
                   >
-                    <rect x="3" y="3" width="18" height="18" rx="2" />
-                    <circle cx="8.5" cy="8.5" r="1.5" />
-                    <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-                  </svg>
-                  <span className="text-xs text-text-dim">
-                    {t("toolShared.dropImage")}
-                  </span>
-                  <span className="text-[10px] text-text-dim/60">
-                    {t("toolShared.imageToImageHint")}
-                  </span>
-                </div>
-              )}
-              <input
-                ref={imageInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    const reader = new FileReader();
-                    reader.onload = (ev) =>
-                      setSourceImageUrl(ev.target?.result as string);
-                    reader.readAsDataURL(file);
-                  }
-                }}
-              />
+                    {editText("addEditModel")}
+                  </Link>
+                )}
+                <Button variant="ghost" size="sm" onClick={clearEditSource}>
+                  {editText("removeSource")}
+                </Button>
+              </div>
             </div>
           )}
 
+          <SourceImagePanel
+            editSource={editSource}
+            sourceVariation={sourceVariation}
+            lineage={lineage}
+            activeVariation={activeVariation}
+            editMode={capabilities?.editMode ?? null}
+            showStrength={isEditing && !!capabilities?.strength}
+            strength={strength}
+            onStrengthChange={setStrength}
+            onReference={(url, kind) => setReferenceImage(url, kind)}
+            onRemove={clearEditSource}
+            onEditActive={editActiveVariation}
+            onSelectVariation={(id) => selectVariation(id)}
+            disabled={isProcessing}
+            text={editText}
+          />
+
           <div className="pt-2">
             <Button
+              data-testid="thumbnail-generate"
               variant="glow"
               size="lg"
               className="w-full"
@@ -478,13 +734,16 @@ export default function ThumbnailGeneratorPage() {
                 !prompt.trim() ||
                 !creditsHydrated ||
                 balance < (selectedModelCost || 1) ||
-                isProcessing
+                isProcessing ||
+                (editBlocked && !compatibleModel)
               }
               onClick={handleGenerate}
             >
               {isProcessing
                 ? t("common.actions.generating")
-                : t("thumbnail.generate")}
+                : isEditing
+                  ? editText("applyEdit")
+                  : t("thumbnail.generate")}
             </Button>
             {creditsHydrated && balance < (selectedModelCost || 1) && (
               <p className="mt-2 text-xs text-error text-center">
@@ -526,231 +785,338 @@ export default function ThumbnailGeneratorPage() {
         </div>
 
         {/* Center - Preview */}
-        <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 bg-bg overflow-hidden h-[min(70dvh,40rem)] min-h-[22rem] lg:h-auto lg:min-h-0">
+        <div className="flex-1 flex flex-col items-center justify-center gap-3 p-4 sm:p-8 bg-bg overflow-hidden h-[min(70dvh,40rem)] min-h-[22rem] lg:h-auto lg:min-h-0">
+          <div className="w-full max-w-5xl shrink-0 empty:hidden">
+            <HoldStatusBar
+              ref={saveButtonRef}
+              heldCount={heldCount}
+              activeVariation={activeVariation}
+              savedAsset={savedAsset}
+              saving={saving}
+              disabled={isProcessing}
+              onSave={requestSave}
+              onEditSavedAsset={editSavedAsset}
+              text={editText}
+            />
+          </div>
+          {/* With the hold bar shown, the canvas sits right under it. */}
           <div
-            className="relative"
-            style={{
-              aspectRatio: `${width} / ${height}`,
-              maxWidth: "100%",
-              maxHeight: "100%",
-              width: height > width ? "auto" : "100%",
-              height: height > width ? "100%" : "auto",
-            }}
+            className={`flex min-h-0 w-full flex-1 justify-center ${
+              heldCount > 0 || savedAsset ? "items-start" : "items-center"
+            }`}
           >
-            <LiquidEtherBackground />
+            <div
+              className="relative"
+              style={{
+                aspectRatio: `${width} / ${height}`,
+                maxWidth: "100%",
+                maxHeight: "100%",
+                width: height > width ? "auto" : "100%",
+                height: height > width ? "100%" : "auto",
+              }}
+            >
+              <LiquidEtherBackground />
 
-            {status === "IDLE" && !imageUrl && (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <EmptyState
-                  icon="🎨"
-                  title={t("thumbnail.emptyTitle")}
-                  description={t("thumbnail.emptyDescription")}
-                />
-              </div>
-            )}
-
-            {/* Generating indicator */}
-            {(status === "GENERATING" || status === "REVEALING") && (
-              <div className="absolute inset-0 flex items-center justify-center z-10 animate-fade-in">
-                <LoadingSpinner
-                  text={t("thumbnail.generatingLabel")}
-                  colors={["#c084fc", "#f472b6", "#38bdf8"]}
-                />
-              </div>
-            )}
-
-            {(status === "REVEALING" || status === "READY") && imageUrl && (
-              <div className="absolute inset-0 flex flex-col justify-center space-y-4 animate-fade-in">
-                <div
-                  className={`relative rounded-xl overflow-hidden border border-border transition-opacity duration-700 ${
-                    status === "READY" ? "opacity-100" : "opacity-0"
-                  }`}
-                >
-                  <img
-                    src={imageUrl}
-                    alt={prompt}
-                    className="w-full h-full object-contain"
+              {status === "IDLE" && !imageUrl && !sourcePreviewUrl && (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <EmptyState
+                    icon="🎨"
+                    title={t("thumbnail.emptyTitle")}
+                    description={t("thumbnail.emptyDescription")}
                   />
                 </div>
-                {status === "READY" && (
-                  <div className="flex flex-wrap justify-center gap-2 sm:gap-3">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={async () => {
-                        try {
-                          const res = await fetch(imageUrl);
-                          const blob = await res.blob();
-                          const url = URL.createObjectURL(blob);
-                          const a = document.createElement("a");
-                          a.href = url;
-                          a.download = "thumbnail.png";
-                          a.click();
-                          URL.revokeObjectURL(url);
-                          toast.success(t("common.toasts.downloadStarted"));
-                        } catch {
-                          toast.error(t("common.toasts.downloadFailed"));
-                        }
-                      }}
-                    >
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                      >
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                        <polyline points="7 10 12 15 17 10" />
-                        <line x1="12" x2="12" y1="15" y2="3" />
-                      </svg>
-                      {t("common.actions.download")}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => {
-                        navigator.clipboard.writeText(imageUrl);
-                        toast.success(t("common.toasts.urlCopied"));
-                      }}
-                    >
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                      >
-                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                      </svg>
-                      {t("common.actions.copyUrl")}
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={resetAll}>
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                      >
-                        <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-                        <path d="M21 3v5h-5" />
-                      </svg>
-                      {t("common.actions.generateNew")}
-                    </Button>
+              )}
+
+              {/* Source being edited: shown under the spinner, or as the
+                starting point before the first edit of a reference image. */}
+              {sourcePreviewUrl &&
+                (status === "GENERATING" ||
+                  status === "REVEALING" ||
+                  (status === "IDLE" && !imageUrl)) && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 animate-fade-in">
+                    <img
+                      src={sourcePreviewUrl}
+                      alt=""
+                      className={`max-h-full w-full rounded-xl object-contain ${
+                        status === "IDLE"
+                          ? "opacity-70"
+                          : "opacity-25 blur-[1px]"
+                      }`}
+                    />
+                    {status === "IDLE" && (
+                      <span className="absolute bottom-3 rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white">
+                        {sourceVariation
+                          ? editText("editingVariation", {
+                              number: sourceVariation.number,
+                            })
+                          : editText("usingReference")}
+                      </span>
+                    )}
                   </div>
                 )}
-              </div>
-            )}
 
-            {status === "FAILED" && (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="text-center space-y-4 animate-fade-in">
-                  <div className="rounded-xl border border-error/30 bg-error/5 p-8">
-                    <p className="text-error font-medium">
-                      {t("toolShared.generationFailed")}
-                    </p>
-                    <p className="text-sm text-text-muted mt-1">
-                      {generationError
-                        ? localizeError(generationError)
-                        : t("common.status.unknownError")}
-                    </p>
-                    {!generationError?.includes("content filter") && (
+              {/* Generating indicator */}
+              {(status === "GENERATING" || status === "REVEALING") && (
+                <div className="absolute inset-0 flex items-center justify-center z-10 animate-fade-in">
+                  <LoadingSpinner
+                    text={t("thumbnail.generatingLabel")}
+                    colors={["#c084fc", "#f472b6", "#38bdf8"]}
+                  />
+                </div>
+              )}
+
+              {(status === "REVEALING" || status === "READY") && imageUrl && (
+                <div className="absolute inset-0 flex flex-col justify-center space-y-4 animate-fade-in">
+                  <div
+                    className={`relative rounded-xl overflow-hidden border border-border transition-opacity duration-700 ${
+                      status === "READY" ? "opacity-100" : "opacity-0"
+                    }`}
+                  >
+                    <img
+                      src={imageUrl}
+                      alt={activeVariation?.prompt ?? prompt}
+                      className="w-full h-full object-contain"
+                    />
+                    {status === "READY" && activeVariation && (
+                      <div
+                        data-testid="active-variation-label"
+                        className="absolute left-2 top-2 flex gap-1"
+                      >
+                        <span className="rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white">
+                          {editText("variationLabel", {
+                            number: activeVariation.number,
+                          })}
+                        </span>
+                        {sourceVariation?.id === activeVariation.id && (
+                          <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
+                            {editText("editing")}
+                          </span>
+                        )}
+                        <span className="rounded-full bg-warning px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
+                          {editText("heldBadge")}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  {status === "READY" && (
+                    <div className="flex flex-wrap justify-center gap-2 sm:gap-3">
                       <Button
                         variant="secondary"
                         size="sm"
-                        className="mt-4"
-                        onClick={handleGenerate}
+                        onClick={async () => {
+                          try {
+                            const res = await fetch(imageUrl);
+                            const blob = await res.blob();
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement("a");
+                            a.href = url;
+                            a.download = "thumbnail.png";
+                            a.click();
+                            URL.revokeObjectURL(url);
+                            toast.success(t("common.toasts.downloadStarted"));
+                          } catch {
+                            toast.error(t("common.toasts.downloadFailed"));
+                          }
+                        }}
                       >
-                        {t("common.actions.tryAgain")}
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                        >
+                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                          <polyline points="7 10 12 15 17 10" />
+                          <line x1="12" x2="12" y1="15" y2="3" />
+                        </svg>
+                        {t("common.actions.download")}
                       </Button>
-                    )}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          navigator.clipboard.writeText(imageUrl);
+                          toast.success(t("common.toasts.urlCopied"));
+                        }}
+                      >
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                        >
+                          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                        </svg>
+                        {t("common.actions.copyUrl")}
+                      </Button>
+                      {activeVariation &&
+                        sourceVariation?.id !== activeVariation.id && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={editActiveVariation}
+                          >
+                            <svg
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              aria-hidden="true"
+                            >
+                              <path d="M12 20h9" />
+                              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                            </svg>
+                            {editText("editThisImage")}
+                          </Button>
+                        )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={startFresh}
+                        title={editText("generateNewHint")}
+                      >
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                        >
+                          <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                          <path d="M21 3v5h-5" />
+                        </svg>
+                        {t("common.actions.generateNew")}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {status === "FAILED" && (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <div className="text-center space-y-4 animate-fade-in">
+                    <div className="rounded-xl border border-error/30 bg-error/5 p-8">
+                      <p className="text-error font-medium">
+                        {t("toolShared.generationFailed")}
+                      </p>
+                      <p className="text-sm text-text-muted mt-1">
+                        {generationError
+                          ? localizeError(generationError)
+                          : t("common.status.unknownError")}
+                      </p>
+                      <div className="mt-4 flex flex-wrap justify-center gap-2">
+                        {!generationError?.includes("content filter") && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={handleGenerate}
+                          >
+                            {t("common.actions.tryAgain")}
+                          </Button>
+                        )}
+                        {activeVariation && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              selectVariation(activeVariation.id, {
+                                edit: false,
+                              })
+                            }
+                          >
+                            {editText("backToVariation", {
+                              number: activeVariation.number,
+                            })}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       </div>
 
       {/* Variations Drawer */}
-      {showVariations && (
-        <div
-          className="fixed inset-0 z-[99998] bg-black/60 transition-opacity duration-300"
-          onClick={() => setShowVariations(false)}
-        />
-      )}
-      <div
-        className={`fixed inset-y-0 right-0 w-[85vw] max-w-sm bg-surface border-l border-border shadow-2xl z-[99999] duration-300 ease-out ${
-          showVariations
-            ? "translate-x-0 visible transition-transform"
-            : "translate-x-full invisible transition-[transform,visibility]"
-        } pb-[env(safe-area-inset-bottom)]`}
-      >
-        <div className="flex flex-col h-full">
-          <div className="flex items-center justify-between flex-shrink-0 px-5 pt-5 pb-4 sm:px-6 sm:pt-6 border-b border-border">
-            <h2 className="text-lg font-semibold text-text">
-              {t("toolShared.variations")}
-            </h2>
-            <button
-              onClick={() => setShowVariations(false)}
-              aria-label={t("common.actions.close")}
-              className="flex items-center justify-center rounded-md p-1 pointer-coarse:h-11 pointer-coarse:w-11 pointer-coarse:-mr-2 opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-primary"
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="text-text-muted"
-              >
-                <path d="M18 6 6 18" />
-                <path d="m6 6 12 12" />
-              </svg>
-            </button>
-          </div>
-          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3 min-h-0">
-            {variations.length > 0 ? (
-              variations.map((v, i) => (
-                <div
-                  key={v.url || i}
-                  className={`rounded-lg overflow-hidden border cursor-pointer transition-all ${
-                    imageUrl === v.url
-                      ? "border-primary ring-2 ring-primary/20"
-                      : "border-border hover:border-border/80"
-                  }`}
-                  style={{
-                    aspectRatio: `${width} / ${height}`,
-                  }}
-                  onClick={() => {
-                    setRevealing(v.url, v.imageId);
-                    setReady();
-                    setShowVariations(false);
-                  }}
-                >
-                  <img
-                    src={v.url}
-                    alt={t("toolShared.variationAlt", { number: i + 1 })}
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-              ))
-            ) : (
-              <div className="text-center py-8 text-xs text-text-dim">
-                {t("toolShared.variationsEmpty")}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+      <VariationsDrawer
+        open={showVariations}
+        onClose={() => setShowVariations(false)}
+        variations={variations}
+        activeId={activeVariationId}
+        editingId={sourceVariation?.id ?? null}
+        disabled={isProcessing}
+        onSelect={(id) => {
+          selectVariation(id);
+          setShowVariations(false);
+        }}
+        onClear={() => setConfirmClear(true)}
+        text={editText}
+      />
+
+      {/* "Save asset" keeps only the chosen variation. */}
+      <ActionConfirmDialog
+        isOpen={confirmSave}
+        onClose={() => setConfirmSave(false)}
+        onConfirm={saveActiveVariation}
+        isLoading={saving}
+        title={editText("saveConfirmTitle", {
+          number: activeVariation?.number ?? "",
+        })}
+        description={
+          heldCount - 1 === 1
+            ? editText("saveConfirmDescriptionOne")
+            : editText("saveConfirmDescription", { count: heldCount - 1 })
+        }
+        confirmLabel={editText("saveConfirm")}
+        cancelLabel={t("common.actions.cancel")}
+        confirmVariant="primary"
+      />
+
+      {/* "Clear history" deletes the held session. */}
+      <ActionConfirmDialog
+        isOpen={confirmClear}
+        onClose={() => setConfirmClear(false)}
+        onConfirm={clearHistory}
+        isLoading={clearing}
+        title={editText("clearHistoryTitle")}
+        description={editText("clearHistoryDescription")}
+        confirmLabel={editText("clearHistoryConfirm")}
+        cancelLabel={t("common.actions.cancel")}
+        confirmVariant="danger"
+      />
+
+      {/* Leaving with unsaved variations (in-app navigation; refresh/close
+          use the browser's own prompt). */}
+      <ActionConfirmDialog
+        isOpen={leave.pendingHref !== null}
+        onClose={() => {
+          leave.cancelLeave();
+          // Back to the action that keeps a variation.
+          requestAnimationFrame(() => saveButtonRef.current?.focus());
+        }}
+        onConfirm={leave.confirmLeave}
+        title={editText("leaveTitle")}
+        description={
+          heldCount === 0
+            ? editText("leaveDescriptionGenerating")
+            : heldCount === 1
+              ? editText("leaveDescriptionOne")
+              : editText("leaveDescription", { count: heldCount })
+        }
+        confirmLabel={editText("leaveAnyway")}
+        cancelLabel={editText("leaveStay")}
+        confirmVariant="danger"
+      />
 
       <UpgradeModal
         isOpen={showUpgradeModal}

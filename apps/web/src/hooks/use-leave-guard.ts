@@ -2,6 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  navigateUnguarded,
+  registerNavigationInterceptor,
+  type NavigationMethod,
+} from "@/lib/navigation-guard";
 
 export interface LeaveGuardOptions {
   /** Guard the page (e.g. a video only exists in this tab's memory). */
@@ -25,8 +30,9 @@ export interface LeaveGuard {
  * Warns before losing in-memory work:
  * - refresh / close / external links → the browser's own "Leave site?"
  *   prompt (`beforeunload`; browsers don't show custom text there);
- * - links inside the app → `pendingHref`, for a custom dialog that can
- *   explain what will be lost.
+ * - links inside the app, and `router.push()` / `router.replace()` calls
+ *   under `GuardedRouterProvider` → `pendingHref`, for a custom dialog that
+ *   can explain what will be lost.
  * `onLeave` runs once the user has accepted either way.
  */
 export function useLeaveGuard({
@@ -35,6 +41,7 @@ export function useLeaveGuard({
 }: LeaveGuardOptions): LeaveGuard {
   const router = useRouter();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
+  const pendingMethodRef = useRef<NavigationMethod>("push");
   const onLeaveRef = useRef(onLeave);
   onLeaveRef.current = onLeave;
 
@@ -80,8 +87,24 @@ export function useLeaveGuard({
       // Before Next.js' <Link> handler (capture on document).
       event.preventDefault();
       event.stopPropagation();
+      pendingMethodRef.current = "push";
       setPendingHref(`${url.pathname}${url.search}${url.hash}`);
     };
+
+    // Programmatic navigation (router.push / router.replace).
+    const unregister = registerNavigationInterceptor((href, method) => {
+      const url = new URL(href, window.location.href);
+      if (url.origin !== window.location.origin) return false;
+      if (
+        url.pathname === window.location.pathname &&
+        url.search === window.location.search
+      ) {
+        return false; // same page (e.g. hash or no-op)
+      }
+      pendingMethodRef.current = method;
+      setPendingHref(`${url.pathname}${url.search}${url.hash}`);
+      return true;
+    });
 
     window.addEventListener("beforeunload", onBeforeUnload);
     window.addEventListener("pagehide", onPageHide);
@@ -90,6 +113,7 @@ export function useLeaveGuard({
       window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("click", onClick, true);
+      unregister();
     };
   }, [active]);
 
@@ -97,7 +121,12 @@ export function useLeaveGuard({
     if (!pendingHref) return;
     onLeaveRef.current();
     setPendingHref(null);
-    router.push(pendingHref);
+    // Confirmed: other guards must not ask again for this navigation.
+    navigateUnguarded(() =>
+      pendingMethodRef.current === "replace"
+        ? router.replace(pendingHref)
+        : router.push(pendingHref),
+    );
   }, [pendingHref, router]);
 
   const cancelLeave = useCallback(() => setPendingHref(null), []);

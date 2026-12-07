@@ -9,10 +9,25 @@ import type {
 } from "@creator-hub/shared-types";
 import type { ImageGenerationOptions } from "./provider.interface";
 import { buildUserMessageContent } from "./message-content";
+import { imageToImageUnsupported } from "./image-input";
 
 const SILICONFLOW_CHAT_URL = "https://api.siliconflow.com/v1/chat/completions";
 const SILICONFLOW_IMAGE_URL =
   "https://api.siliconflow.com/v1/images/generations";
+
+/** Default editor when a source image is sent without an explicit model. */
+const DEFAULT_EDIT_MODEL = "black-forest-labs/FLUX.1-Kontext-max";
+/** Text-to-image-only models: a source image would be silently dropped. */
+const TEXT_ONLY_MODELS = /z-image-turbo|flux\.1-schnell/i;
+
+/**
+ * SiliconFlow's request field for the source image depends on the model
+ * family: FLUX Kontext reads `input_image`, the others (Qwen-Image-Edit,
+ * Kolors…) read `image`. Both accept a URL or a base64 data URI.
+ */
+export function siliconFlowImageField(model: string): "input_image" | "image" {
+  return /kontext/i.test(model) ? "input_image" : "image";
+}
 
 export class SiliconFlowProvider extends AIProviderBase {
   readonly name: AIProvider = "siliconflow";
@@ -49,19 +64,21 @@ export class SiliconFlowProvider extends AIProviderBase {
   }
 
   async generateImage(options: ImageGenerationOptions): Promise<AIResponse> {
-    const isKontext = !!options.imageUrl;
+    const isEdit = !!options.imageUrl;
 
     // Resolve model: prefer explicit option, fallback to defaults
     const resolvedModel =
       options.model ||
-      (isKontext
-        ? "black-forest-labs/FLUX.1-Kontext-max"
-        : "black-forest-labs/FLUX.2-pro");
+      (isEdit ? DEFAULT_EDIT_MODEL : "black-forest-labs/FLUX.2-pro");
+
+    if (isEdit && TEXT_ONLY_MODELS.test(resolvedModel)) {
+      throw imageToImageUnsupported(resolvedModel);
+    }
 
     console.log("[SiliconFlowProvider] generateImage called with:", {
       optionsModel: options.model,
       resolvedModel,
-      isKontext,
+      isEdit,
     });
 
     // Extract just the model name for display (strip provider prefix if present)
@@ -75,8 +92,8 @@ export class SiliconFlowProvider extends AIProviderBase {
       image_size: `${options.width || 1024}x${options.height || 1024}`,
     };
 
-    if (isKontext) {
-      body.input_image = options.imageUrl;
+    if (isEdit) {
+      body[siliconFlowImageField(resolvedModel)] = options.imageUrl;
     } else if (options.negativePrompt) {
       body.negative_prompt = options.negativePrompt;
     }

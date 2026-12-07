@@ -879,6 +879,8 @@ export class AdminService {
         maxOutputTokens: dto.maxOutputTokens ?? null,
         supportsStreaming: dto.supportsStreaming ?? false,
         supportsVision: dto.supportsVision ?? false,
+        supportsImageToImage: dto.supportsImageToImage ?? null,
+        supportsInpainting: dto.supportsInpainting ?? null,
         description: dto.description?.trim() || null,
         tags: dto.tags ?? [],
         isActive: dto.isActive ?? false,
@@ -931,11 +933,24 @@ export class AdminService {
       profitMargin?: number;
       tier?: string;
       taskType?: string;
+      supportsImageToImage?: boolean | null;
+      supportsInpainting?: boolean | null;
     },
   ): Promise<any> {
     const model = await prisma.modelMetadata.findUnique({ where: { id } });
     if (!model) {
       throw new NotFoundException(`Model not found: ${id}`);
+    }
+
+    // Capability overrides: true/false, or null to go back to auto-detection.
+    for (const field of [
+      "supportsImageToImage",
+      "supportsInpainting",
+    ] as const) {
+      const value = config[field];
+      if (value !== undefined && value !== null && typeof value !== "boolean") {
+        throw new BadRequestException(`${field} must be true, false or null`);
+      }
     }
 
     const updated = await prisma.modelMetadata.update({
@@ -950,6 +965,12 @@ export class AdminService {
         }),
         ...(config.tier !== undefined && { tier: config.tier as any }),
         ...(config.taskType !== undefined && { taskType: config.taskType }),
+        ...(config.supportsImageToImage !== undefined && {
+          supportsImageToImage: config.supportsImageToImage,
+        }),
+        ...(config.supportsInpainting !== undefined && {
+          supportsInpainting: config.supportsInpainting,
+        }),
         updatedAt: new Date(),
       },
     });

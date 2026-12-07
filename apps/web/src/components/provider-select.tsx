@@ -22,6 +22,13 @@ import { useAuthStore } from "@/store/auth.store";
 import { useCreditsStore } from "@/store/credits.store";
 import { useModelPreferencesStore } from "@/store/model-preferences.store";
 import { useI18n } from "@/i18n/i18n-provider";
+import type { ImageModelCapabilities } from "@creator-hub/shared-types";
+import {
+  getModelCapabilities,
+  modelSupports,
+  type RequiredModelCapability,
+} from "@/lib/thumbnail/model-capabilities";
+import { useThumbnailEditText } from "@/hooks/use-thumbnail-edit-text";
 
 /** Settings → AI models, where users choose the models listed here. */
 export const MODEL_SETTINGS_HREF = "/settings#models";
@@ -68,6 +75,11 @@ export interface ModelOption {
   supportsVision: boolean;
   description: string | null;
   tags: string[];
+  /**
+   * Image models: text-to-image vs. image-to-image / editing support.
+   * Resolved on the client when an older API doesn't send it.
+   */
+  capabilities?: ImageModelCapabilities;
 }
 
 export interface ProviderSelectProps {
@@ -90,6 +102,14 @@ export interface ProviderSelectProps {
   requireVision?: boolean;
   /** Message when no model matches (default: localized "no models"). */
   emptyMessage?: string;
+  /**
+   * The next request needs this capability (e.g. a source image is set, so
+   * the model must support image-to-image). Models without it stay listed
+   * but can't be picked, with the reason shown.
+   */
+  requiredCapability?: RequiredModelCapability;
+  /** The models listed in the menu (after the user's preferences). */
+  onModelsChange?: (models: ModelOption[]) => void;
 }
 
 // ─── Component ─────────────────────────────────────────────────────────────
@@ -103,7 +123,10 @@ export function ProviderSelect({
   className,
   requireVision = false,
   emptyMessage,
+  requiredCapability,
+  onModelsChange,
 }: ProviderSelectProps) {
+  const editText = useThumbnailEditText();
   // Every active model for the tool's modes (one entry per modelId).
   const [catalog, setCatalog] = useState<ModelOption[]>([]);
   const { t, tOptional } = useI18n();
@@ -170,6 +193,14 @@ export function ProviderSelect({
   const hasFavoritesGroup =
     favoriteIds.size > 0 && favoriteIds.size < models.length;
 
+  // Let the tool know which models it can switch to.
+  const onModelsChangeRef = useRef(onModelsChange);
+  onModelsChangeRef.current = onModelsChange;
+  useEffect(() => {
+    if (!catalogLoading && preferencesReady)
+      onModelsChangeRef.current?.(models);
+  }, [models, catalogLoading, preferencesReady]);
+
   // Which models stand out in this menu (lowest cost, top quality).
   const badges = useMemo(() => modelBadges(models), [models]);
   const showMenuTip = useMemo(() => {
@@ -212,6 +243,11 @@ export function ProviderSelect({
   const renderOption = (model: ModelOption) => {
     const isSelected = value === model.modelId;
     const isProDisabled = model.tier === "pro" && plan === "FREE";
+    const isIncompatible =
+      !!requiredCapability && !modelSupports(model, requiredCapability);
+    const canEditImages =
+      model.taskType === "image-generation" &&
+      getModelCapabilities(model).imageToImage;
     const modelBadgeList = badges.get(model.modelId) ?? [];
 
     return (
@@ -220,10 +256,16 @@ export function ProviderSelect({
         type="button"
         role="option"
         aria-selected={isSelected}
-        disabled={disabled || isProDisabled}
-        title={model.description || model.displayName}
+        disabled={disabled || isProDisabled || isIncompatible}
+        aria-disabled={isIncompatible || undefined}
+        data-incompatible={isIncompatible || undefined}
+        title={
+          isIncompatible
+            ? editText("modelIncompatible", { model: model.displayName })
+            : model.description || model.displayName
+        }
         onClick={() => {
-          if (isProDisabled) return;
+          if (isProDisabled || isIncompatible) return;
           onChange(model.modelId, model);
           setIsOpen(false);
         }}
@@ -250,6 +292,20 @@ export function ProviderSelect({
             {isProDisabled && (
               <span className="text-[10px] text-text-dim whitespace-nowrap">
                 {t("providerSelect.upgrade")}
+              </span>
+            )}
+            {canEditImages && (
+              <span
+                data-model-capability="image-to-image"
+                title={editText("capabilityEditTitle")}
+                className="rounded bg-secondary-light px-1.5 py-0.5 text-[9px] font-semibold text-secondary whitespace-nowrap"
+              >
+                {editText("capabilityEdit")}
+              </span>
+            )}
+            {isIncompatible && (
+              <span className="text-[10px] text-text-dim whitespace-nowrap">
+                {editText("incompatibleOption")}
               </span>
             )}
             {modelBadgeList.map((badge) => (
@@ -315,8 +371,9 @@ export function ProviderSelect({
                 : "border-border bg-surface-elevated text-text hover:border-primary/50 hover:bg-primary/5"
             }`}
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="font-medium truncate">
+            {/* Badges wrap under the name so it stays readable in narrow panels. */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 text-left">
+              <span className="font-medium truncate max-w-full">
                 {selectedModel?.displayName || t("providerSelect.selectModel")}
               </span>
               {selectedModel?.tier === "pro" && (
@@ -329,6 +386,15 @@ export function ProviderSelect({
                   {taskTypeLabel(selectedModel.taskType)}
                 </span>
               )}
+              {selectedModel?.taskType === "image-generation" &&
+                getModelCapabilities(selectedModel).imageToImage && (
+                  <span
+                    title={editText("capabilityEditTitle")}
+                    className="rounded bg-secondary-light px-1.5 py-0.5 text-[9px] font-semibold text-secondary"
+                  >
+                    {editText("capabilityEdit")}
+                  </span>
+                )}
             </div>
             <div className="flex items-center gap-2 flex-shrink-0 ml-2">
               {selectedModel && (

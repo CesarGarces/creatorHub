@@ -14,7 +14,16 @@ export interface ImageGenerationOptions {
   height?: number;
   numberOfImages?: number;
   model?: string;
+  /**
+   * Source image for image-to-image / editing: a data URI or http(s) URL.
+   * Providers that can't use it must throw rather than silently ignore it.
+   */
   imageUrl?: string;
+  /**
+   * Denoising strength for "img2img" models (0–1, higher = more change).
+   * Ignored by instruction-based editors.
+   */
+  strength?: number;
   aspectRatio?: string;
 }
 

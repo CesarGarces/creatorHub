@@ -6,6 +6,7 @@ import type {
   AIProvider,
 } from "@creator-hub/shared-types";
 import type { ImageGenerationOptions } from "./provider.interface";
+import { imageToImageUnsupported } from "./image-input";
 
 export class FluxProvider extends AIProviderBase {
   readonly name: AIProvider = "flux";
@@ -22,6 +23,9 @@ export class FluxProvider extends AIProviderBase {
   }
 
   async generateImage(options: ImageGenerationOptions): Promise<AIResponse> {
+    if (options.imageUrl) {
+      throw imageToImageUnsupported("Flux");
+    }
     const response = await fetch("https://api.bfl.ml/v1/image", {
       method: "POST",
       headers: {

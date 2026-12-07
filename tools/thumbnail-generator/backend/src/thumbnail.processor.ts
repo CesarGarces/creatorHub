@@ -1,7 +1,7 @@
 import { Processor, WorkerHost, OnWorkerEvent } from "@nestjs/bullmq";
 import { Job } from "bullmq";
 import { Inject } from "@nestjs/common";
-import { AIEngineService } from "@creator-hub/ai-engine";
+import { AIEngineService, loadImageInput } from "@creator-hub/ai-engine";
 import { CreditService } from "@creator-hub/billing";
 import { StorageService } from "@creator-hub/storage";
 import { prisma } from "@creator-hub/database";
@@ -13,9 +13,57 @@ import {
   DOMAIN_EVENT_PUBLISHER,
 } from "@creator-hub/domain-events";
 import type {
+  ImageEditMode,
+  ImageSourceKind,
   ThumbnailCompletedEvent,
   ThumbnailFailedEvent,
 } from "@creator-hub/shared-types";
+import { splitStoragePath } from "./source-image";
+import { HoldService, THUMBNAIL_TOOL_ID } from "./hold.service";
+
+export interface ThumbnailJobData {
+  userId: string;
+  prompt: string;
+  negativePrompt?: string;
+  style?: string;
+  provider?: string;
+  providerId?: string;
+  providerTier?: "FREE" | "PRO";
+  model?: string;
+  width: number;
+  height: number;
+  aspectRatio?: string;
+  creditCost: number;
+  /**
+   * Generation session the result is held in. Jobs without it come from
+   * clients that predate the hold and are saved as assets directly.
+   */
+  workflowId?: string;
+  /** Image-to-image source (storage path or http URL). */
+  source?: { kind: ImageSourceKind; ref: string };
+  /** Held variation the result was edited from. */
+  parentHeldId?: string | null;
+  /** Saved asset the result was edited from. */
+  parentAssetId?: string | null;
+  /** @deprecated pre-hold jobs: the saved asset edited (= parentAssetId). */
+  parentImageId?: string | null;
+  strength?: number;
+  editMode?: ImageEditMode | null;
+  /** @deprecated jobs enqueued before `source` existed (data URI / URL). */
+  imageUrl?: string;
+}
+
+export interface ThumbnailJobResult {
+  userId: string;
+  key: string;
+  bucket: string;
+  /** Held image id (or asset id for pre-hold jobs). */
+  imageId: string;
+  parentImageId?: string | null;
+  workflowId?: string | null;
+  /** True: `imageId` is a temporary held image, not yet an asset. */
+  held?: boolean;
+}
 
 const THUMBNAIL_COMPLETED_CHANNEL = "thumbnail:completed";
 const THUMBNAIL_FAILED_CHANNEL = "thumbnail:failed";
@@ -31,27 +79,12 @@ export class ThumbnailProcessor extends WorkerHost {
     private usageLogger: PlatformUsageLogger,
     @Inject(DOMAIN_EVENT_PUBLISHER)
     private eventPublisher: DomainEventPublisher,
+    private holdService: HoldService,
   ) {
     super();
   }
 
-  async process(
-    job: Job<{
-      userId: string;
-      prompt: string;
-      negativePrompt?: string;
-      style?: string;
-      provider?: string;
-      providerId?: string;
-      providerTier?: "FREE" | "PRO";
-      model?: string;
-      width: number;
-      height: number;
-      aspectRatio?: string;
-      creditCost: number;
-      imageUrl?: string;
-    }>,
-  ): Promise<{ userId: string; key: string; bucket: string; imageId: string }> {
+  async process(job: Job<ThumbnailJobData>): Promise<ThumbnailJobResult> {
     const {
       userId,
       prompt,
@@ -65,7 +98,9 @@ export class ThumbnailProcessor extends WorkerHost {
       height,
       aspectRatio,
       creditCost,
-      imageUrl,
+      source,
+      strength,
+      editMode,
     } = job.data;
 
     this.logger.info(`Processing thumbnail job ${job.id}`, {
@@ -102,9 +137,15 @@ export class ThumbnailProcessor extends WorkerHost {
       }
     }
 
-    console.log("[ThumbnailProcessor] Calling aiEngine.generateImage with:", {
+    // Image-to-image: load the source as a data URI so every provider can
+    // use it (remote providers can't reach private/local storage URLs).
+    const sourceImage = await this.resolveSourceImage(job.data);
+
+    this.logger.info("Calling aiEngine.generateImage", {
       provider,
       model,
+      imageToImage: !!sourceImage,
+      sourceKind: source?.kind,
     });
 
     const fullPrompt = style ? `${prompt}, ${style}` : prompt;
@@ -121,7 +162,8 @@ export class ThumbnailProcessor extends WorkerHost {
         aspectRatio,
         userId,
         toolId: "thumbnail-generator",
-        imageUrl,
+        imageUrl: sourceImage,
+        strength,
       });
     } catch (error) {
       const msg = (error as Error).message || "Unknown AI error";
@@ -163,8 +205,13 @@ export class ThumbnailProcessor extends WorkerHost {
       throw new Error(`Unsupported image URL format: ${output.url}`);
     }
 
+    const workflowId = job.data.workflowId;
     const bucket = this.storageService.getDefaultBucket();
-    const key = `${userId}/${Date.now()}-thumbnail.${ext}`;
+    // Held (temporary) until the user saves it; pre-hold jobs keep the
+    // permanent key they were created for.
+    const key = workflowId
+      ? this.holdService.holdKey(userId, workflowId, ext)
+      : `${userId}/${Date.now()}-thumbnail.${ext}`;
 
     let uploadResult;
     try {
@@ -188,33 +235,64 @@ export class ThumbnailProcessor extends WorkerHost {
       userId,
       creditCost,
       "thumbnail-generator",
-      `Generated thumbnail: ${prompt.slice(0, 50)}...`,
+      `${sourceImage ? "Edited" : "Generated"} thumbnail: ${prompt.slice(0, 50)}...`,
     );
 
     const duration = Date.now() - startTime;
-
     const isProModel = providerTier === "PRO";
+    const parentHeldId = job.data.parentHeldId ?? null;
+    const parentAssetId =
+      job.data.parentAssetId ?? job.data.parentImageId ?? null;
+    const editMetadata = sourceImage
+      ? {
+          edit: {
+            sourceKind: source?.kind ?? "upload",
+            parentHeldId,
+            parentAssetId,
+            editMode: editMode ?? null,
+            strength: strength ?? null,
+          },
+          ...(parentAssetId ? { parentAssetId } : {}),
+        }
+      : null;
 
-    const image = await prisma.generatedImage.create({
-      data: {
+    let imageId: string;
+    if (workflowId) {
+      // The hold: not an asset until "Save asset".
+      const held = await this.holdService.create({
         userId,
-        toolId: "thumbnail-generator",
-        providerId,
+        workflowId,
+        parentId: parentHeldId,
+        bucket: uploadResult.bucket,
+        key: uploadResult.key,
+        mimeType,
         prompt,
         negativePrompt,
         provider: result.provider,
-        storageProvider: this.storageService.getProvider(),
         model: result.model,
+        providerId,
+        isProModel,
         width,
         height,
-        url: `${uploadResult.bucket}/${uploadResult.key}`,
         credits: creditCost,
+        metadata: editMetadata,
+      });
+      imageId = held.id;
+    } else {
+      imageId = await this.saveLegacyAsset(job.data, {
+        provider: result.provider,
+        model: result.model,
+        bucket: uploadResult.bucket,
+        key: uploadResult.key,
         isProModel,
-      },
-    });
+        parentAssetId,
+        metadata: editMetadata,
+      });
+    }
 
     this.logger.info(`Thumbnail job ${job.id} completed`, {
-      imageId: image.id,
+      imageId,
+      held: !!workflowId,
       duration,
       bucket: uploadResult.bucket,
       key: uploadResult.key,
@@ -223,7 +301,7 @@ export class ThumbnailProcessor extends WorkerHost {
     // Platform usage log
     await this.usageLogger.logUsage({
       userId,
-      toolId: "thumbnail-generator",
+      toolId: THUMBNAIL_TOOL_ID,
       modelId: model,
       providerSlug: provider,
       duration,
@@ -235,15 +313,90 @@ export class ThumbnailProcessor extends WorkerHost {
       userId,
       key: uploadResult.key,
       bucket: uploadResult.bucket,
-      imageId: image.id,
+      imageId,
+      parentImageId: workflowId ? parentHeldId : parentAssetId,
+      workflowId: workflowId ?? null,
+      held: !!workflowId,
     };
   }
 
+  /** Jobs queued by clients without the hold: saved as an asset directly. */
+  private async saveLegacyAsset(
+    data: ThumbnailJobData,
+    stored: {
+      provider: string;
+      model: string;
+      bucket: string;
+      key: string;
+      isProModel: boolean;
+      parentAssetId: string | null;
+      metadata: Record<string, unknown> | null;
+    },
+  ): Promise<string> {
+    // The parent may have been deleted while the job was queued.
+    const parentImageId = stored.parentAssetId
+      ? ((
+          await prisma.generatedImage.findFirst({
+            where: { id: stored.parentAssetId, userId: data.userId },
+            select: { id: true },
+          })
+        )?.id ?? null)
+      : null;
+    const image = await prisma.generatedImage.create({
+      data: {
+        userId: data.userId,
+        toolId: THUMBNAIL_TOOL_ID,
+        providerId: data.providerId,
+        prompt: data.prompt,
+        negativePrompt: data.negativePrompt,
+        provider: stored.provider,
+        storageProvider: this.storageService.getProvider(),
+        model: stored.model,
+        width: data.width,
+        height: data.height,
+        url: `${stored.bucket}/${stored.key}`,
+        credits: data.creditCost,
+        isProModel: stored.isProModel,
+        parentImageId,
+        ...(stored.metadata && { metadata: stored.metadata as object }),
+      },
+    });
+    return image.id;
+  }
+
+  /** Data URI of the job's source image, or undefined for text-to-image. */
+  private async resolveSourceImage(
+    data: ThumbnailJobData,
+  ): Promise<string | undefined> {
+    if (!data.source) return data.imageUrl || undefined; // legacy jobs
+
+    try {
+      let url = data.source.ref;
+      if (!/^https?:\/\//i.test(url)) {
+        const path = splitStoragePath(url);
+        if (!path) throw new Error("invalid storage path");
+        url = await this.storageService.getPresignedDownloadUrl(
+          path.bucket,
+          path.key,
+          600,
+        );
+      }
+      return (await loadImageInput(url)).dataUri;
+    } catch (error) {
+      this.logger.error("Could not load source image", {
+        error: (error as Error).message,
+        kind: data.source.kind,
+      });
+      throw new Error(
+        data.source.kind === "variation"
+          ? "Source image error: the selected variation could not be loaded. Pick it again or generate a new image."
+          : "Source image error: the reference image could not be loaded. Please upload it again.",
+      );
+    }
+  }
+
   @OnWorkerEvent("completed")
-  async onCompleted(
-    job: Job,
-    result: { userId: string; key: string; bucket: string; imageId: string },
-  ) {
+  async onCompleted(job: Job, result: ThumbnailJobResult) {
     this.logger.info(`Thumbnail job ${job.id} finished, publishing event`, {
       userId: result.userId,
     });
@@ -253,6 +406,10 @@ export class ThumbnailProcessor extends WorkerHost {
       key: result.key,
       bucket: result.bucket,
       imageId: result.imageId,
+      jobId: job.id,
+      parentImageId: result.parentImageId ?? null,
+      workflowId: result.workflowId ?? null,
+      held: result.held ?? false,
     };
 
     await this.eventPublisher.publish(THUMBNAIL_COMPLETED_CHANNEL, event);

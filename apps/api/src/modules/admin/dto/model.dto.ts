@@ -87,6 +87,16 @@ export class CreateModelDto {
   @IsBoolean()
   supportsVision?: boolean;
 
+  /** Image models: accepts a source image. Omit/null to auto-detect. */
+  @IsOptional()
+  @IsBoolean()
+  supportsImageToImage?: boolean | null;
+
+  /** Image models: supports masked inpainting. Omit/null = not declared. */
+  @IsOptional()
+  @IsBoolean()
+  supportsInpainting?: boolean | null;
+
   @IsOptional()
   @IsString()
   @MaxLength(500)

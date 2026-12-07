@@ -6,6 +6,7 @@ const nextConfig = {
     "@creator-hub/shared-types",
     "@creator-hub/shared-utils",
     "@creator-hub/ui",
+    "@creator-hub/live-engine",
   ],
   experimental: {
     // Barrel imports of the shared UI resolve to the modules actually used,

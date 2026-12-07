@@ -130,9 +130,77 @@ describe("AIService", () => {
         supportsVision: false,
         description: null,
         tags: ["chat"],
+        capabilities: {
+          textToImage: false,
+          imageToImage: false,
+          referenceImage: false,
+          inpainting: false,
+          strength: false,
+          editMode: null,
+        },
       });
       // Internal pricing data must not leak to the client.
       expect(model).not.toHaveProperty("profitMargin");
+    });
+
+    it("exposes image-to-image capabilities for image models", async () => {
+      const base = {
+        taskType: "image-generation",
+        tier: "PRO",
+        creditCost: 10,
+        isActive: true,
+        supportsStreaming: false,
+        description: null,
+        supportsImageToImage: null,
+        supportsInpainting: null,
+      };
+      prismaMock.modelMetadata.findMany.mockResolvedValue([
+        {
+          ...base,
+          id: "kontext",
+          providerSlug: "siliconflow",
+          modelId: "black-forest-labs/FLUX.1-Kontext-max",
+          displayName: "FLUX Kontext Max",
+          supportsVision: true,
+          tags: ["image-editing"],
+        },
+        {
+          ...base,
+          id: "turbo",
+          providerSlug: "siliconflow",
+          modelId: "Tongyi-MAI/Z-Image-Turbo",
+          displayName: "Z-Image Turbo",
+          supportsVision: false,
+          tags: ["fast"],
+        },
+        {
+          ...base,
+          id: "override",
+          providerSlug: "openrouter",
+          modelId: "google/gemini-3.1-flash-image",
+          displayName: "Gemini",
+          supportsVision: true,
+          tags: [],
+          supportsImageToImage: false, // admin override wins
+        },
+      ]);
+
+      const [kontext, turbo, override] =
+        await service.getActiveModels("image-generation");
+
+      expect(kontext!.capabilities).toMatchObject({
+        textToImage: true,
+        imageToImage: true,
+        referenceImage: true,
+        editMode: "instruction",
+        strength: false,
+      });
+      expect(turbo!.capabilities).toMatchObject({
+        textToImage: true,
+        imageToImage: false,
+        editMode: null,
+      });
+      expect(override!.capabilities.imageToImage).toBe(false);
     });
   });
 });

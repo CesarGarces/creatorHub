@@ -1,6 +1,7 @@
 import { Readable } from "stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   ListObjectsCommand,
   PutObjectCommand,
@@ -242,6 +243,35 @@ describe("StorageService", () => {
       const service = r2();
       send.mockResolvedValue({} as never);
       expect(await service.listObjects("nothing/")).toEqual([]);
+    });
+  });
+
+  describe("copy", () => {
+    it("copies server-side with an encoded source path", async () => {
+      const service = r2();
+
+      const result = await service.copy(
+        "bucket",
+        "holds/u1/wf 1/a+b.png",
+        "u1/123-thumbnail.png",
+      );
+
+      const command = send.mock.calls[0]![0] as CopyObjectCommand;
+      expect(command).toBeInstanceOf(CopyObjectCommand);
+      expect(command.input).toEqual({
+        Bucket: "bucket",
+        CopySource: "bucket/holds/u1/wf%201/a%2Bb.png",
+        Key: "u1/123-thumbnail.png",
+      });
+      expect(result).toEqual({ bucket: "bucket", key: "u1/123-thumbnail.png" });
+    });
+
+    it("propagates storage errors", async () => {
+      const service = r2();
+      send.mockRejectedValue(new Error("NoSuchKey"));
+      await expect(service.copy("b", "holds/x.png", "y.png")).rejects.toThrow(
+        "NoSuchKey",
+      );
     });
   });
 });

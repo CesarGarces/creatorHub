@@ -11,6 +11,7 @@ import { cookieConsent } from "./cookieConsent";
 import { credits } from "./credits";
 import { dashboard } from "./dashboard";
 import { errors } from "./errors";
+import { games } from "./games";
 import { history } from "./history";
 import { jobs } from "./jobs";
 import { language } from "./language";
@@ -50,6 +51,7 @@ export const en = {
   credits,
   dashboard,
   errors,
+  games,
   history,
   jobs,
   language,

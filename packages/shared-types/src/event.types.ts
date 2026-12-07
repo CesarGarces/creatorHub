@@ -100,6 +100,14 @@ export interface ThumbnailCompletedEvent {
   key: string;
   bucket: string;
   imageId: string;
+  /** BullMQ job id, so clients can match the result to their request. */
+  jobId?: string;
+  /** Variation this image was edited from (image-to-image), if any. */
+  parentImageId?: string | null;
+  /** Generation session the (held) image belongs to. */
+  workflowId?: string | null;
+  /** True when `imageId` is a temporary held image, not a saved asset. */
+  held?: boolean;
 }
 
 export interface ThumbnailFailedEvent {
@@ -112,6 +120,9 @@ export interface ThumbnailFailedEvent {
 export interface ThumbnailReadyPayload {
   url: string;
   imageId: string;
+  parentImageId?: string | null;
+  workflowId?: string | null;
+  held?: boolean;
 }
 
 export interface VideoCompletedEvent {

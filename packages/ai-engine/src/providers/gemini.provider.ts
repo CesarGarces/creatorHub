@@ -7,6 +7,7 @@ import type {
   AIProvider,
 } from "@creator-hub/shared-types";
 import type { ImageGenerationOptions } from "./provider.interface";
+import { loadImageInput } from "./image-input";
 
 export class GeminiProvider extends AIProviderBase {
   readonly name: AIProvider = "gemini";
@@ -47,9 +48,28 @@ export class GeminiProvider extends AIProviderBase {
     const ai = this.getClient();
     const model = "gemini-2.5-flash-image";
 
+    // Image-to-image: send the source image inline with the instruction so
+    // the model edits it (keeps composition/subject) instead of starting over.
+    const source = options.imageUrl
+      ? await loadImageInput(options.imageUrl)
+      : null;
+    const contents = source
+      ? [
+          {
+            role: "user",
+            parts: [
+              {
+                inlineData: { mimeType: source.mimeType, data: source.base64 },
+              },
+              { text: options.prompt },
+            ],
+          },
+        ]
+      : options.prompt;
+
     const response = await ai.models.generateContent({
       model,
-      contents: options.prompt,
+      contents,
       config: {
         responseModalities: ["IMAGE"],
       },

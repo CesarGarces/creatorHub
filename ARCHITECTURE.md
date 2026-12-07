@@ -30,6 +30,7 @@
     14g. [Robotina — AI Voice Assistant](#14g-robotina--ai-voice-assistant)
     14h. [Voice Settings — Admin → Voice (STT & TTS)](#14h-voice-settings--admin--voice-stt--tts)
     14i. [Support Chat — users ↔ admins](#14i-support-chat--users--admins)
+    14j. [Live Engine — Live Roulette (Games)](#14j-live-engine--live-roulette-games)
 15. [Testing Strategy](#14-testing-strategy)
 16. [CI/CD Strategy](#14-cicd-strategy)
 17. [Scalability Roadmap](#15-scalability-roadmap)
@@ -202,6 +203,7 @@ creator-hub/
 │   ├── ai-engine/             # Multi-provider AI abstraction
 │   ├── stt-engine/            # Speech-to-text streaming (Deepgram Nova-3, Mock)
 │   ├── tts-engine/            # Text-to-speech (Deepgram Aura, Mock) — see §14g
+│   ├── live-engine/           # Live games: roulette state machine + /live WebSocket — see §14j
 │   ├── voice-settings/        # Admin → Voice: STT model, TTS voice per language, prices/second (§14h)
 │   ├── billing/               # Credits, subscriptions, payment gateways (Strategy pattern)
 │   ├── storage/               # S3/MinIO abstraction
@@ -1398,6 +1400,12 @@ GET    /api/v1/admin/support/tickets/:id           # Request + user + messages
 POST   /api/v1/admin/support/tickets/:id/messages  # Admin answer (first one: IN_PROGRESS + assigned)
 PUT    /api/v1/admin/support/tickets/:id/status    # Close / reopen
 
+# Live games — Games → Roulette (§14j). Viewers use the /live Socket.IO namespace, not REST.
+POST   /api/v1/live/roulettes                  # { config } → { roomId, shareUrl (#t=token), hostToken, expiresAt } (10/min)
+POST   /api/v1/live/roulettes/:roomId/host-token  # Control rights for another tab / OBS (owner only) + current share link
+DELETE /api/v1/live/roulettes/:roomId          # End the roulette (owner only)
+POST   /api/v1/live/peek                       # @Public { token } → invite info (host, title, slots) for a valid link (30/min)
+
 # Voice (signed-in users)
 GET    /api/v1/voice/pricing         # Credits/second of voice input and speech, voice of each language, Free plan minutes
 GET    /api/v1/voice/allowance       # The user's Free plan minutes with Robotina (left, used up, resets at)
@@ -1465,6 +1473,9 @@ GET    /api/v1/voice/allowance       # The user's Free plan minutes with Robotin
 | `support.ticket.created`     | SupportService        | SupportListener → WS  | Queue + admin emails     |
 | `support.message.created`    | SupportService        | SupportListener → WS  | Live chat message        |
 | `support.ticket.updated`     | SupportService        | SupportListener → WS  | Status / assignee change |
+| `live.room.created`          | LiveEngine (§14j)     | Analytics (step 2)    | Roulette went live       |
+| `live.spin.settled`          | LiveEngine (§14j)     | Analytics (step 2)    | Spin result (winner)     |
+| `live.room.closed`           | LiveEngine (§14j)     | Analytics (step 2)    | Reason, spins, peak      |
 
 ### Event-Driven Flow Example — Thumbnail
 
@@ -4181,6 +4192,58 @@ apps/admin/src/ app/(dashboard)/support/{page,[id]/page}.tsx · lib/support.ts (
 - **web** — store (create, live merge without duplicates, ordering, close, errors), components (greeting + 3 categories, composer enabled after picking, Enter / Shift+Enter, conversation, closed state, list), page (live replies, toasts, own listeners removed), global reply toast, sidebar link, localized API errors.
 - **admin** — `lib/support.ts` (queue URL, tab counts, idempotent live merge, close/reopen), `lib/socket.ts` (token, origin, auth error, logout), dictionaries and errors.
 - **E2E** — `admin.support.spec.ts` (queue → click the support ID → reply → live user message → close; a new request appears live and is toasted on other pages) and `web.support.spec.ts` (how can we help → category → first message → live reply; sidebar), with a Socket.IO stand-in (`fixtures/live-socket.ts`) pushing real frames. `/support` and `/support/st-1` are in `ADMIN_PAGES` / `WEB_PAGES`, so the a11y, Web Vitals and responsive gates cover them.
+
+---
+
+## 14j. Live Engine — Live Roulette (Games)
+
+Creators run **live games** on stream. The first one is a **roulette**. The
+creator (the `host`) configures it from **Games** (`Juegos`) and shares a
+secure link. Anyone with the link, **without an account**, types a name and
+watches the wheel spin and land in real time, on the same frame as everyone
+else. Viewers are strictly read-only.
+
+`packages/live-engine` holds the engine (step 1). Its README has the full
+design: states, protocol, security, the concurrency strategy and the tests.
+Step 2 wires it into the API (`LiveModule`) and the web app (Games menu, host
+configuration, full-screen guest page).
+
+```
+host (JWT) ── POST /live/roulettes ──▶ engine.createRoom() ──▶ { shareUrl (#t=joinToken), hostToken }
+viewer ── io("/live", {token, name}) ──▶ admit (HMAC link, rate limits, name) ──▶ live:snapshot
+host ── live:command {spin} ──▶ pure machine: IDLE → SPINNING → RESULT ──▶ live:spin_started {plan}
+                                    (timer at startsAt + duration) ──▶ live:spin_result {result}
+every screen renders rotationAt(plan, serverNow) → the same angle, the same winner
+```
+
+| Decision                                         | Rationale                                                                                                                                                                                                                              |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Separate `/live` Socket.IO namespace             | Viewers have no JWT (`AppGateway` drops them). Capability tokens (HMAC, in the URL `#fragment`) scope access to one room, expire with it, and can be revoked by rotating the link.                                                     |
+| Pure, deterministic state machine                | Same shape as the tool-job machine (IDLE → GENERATING → REVEALING → READY). Time, randomness and ids are injected, so every (phase × event) pair is tested and sessions replay exactly.                                                |
+| Server draws the plan, clients render a function | `SpinPlan` (winner, landing, turns, `startsAt`, duration) is drawn once with a CSPRNG. Clients compute `rotationAt(plan, serverNow)` with NTP-style clock sync, so there's no drift and late joiners land mid-spin on the right frame. |
+| Single writer per room without locks             | All mutations are synchronous in one event-loop turn. Simultaneous spin clicks produce exactly one spin. `commandId` makes retries idempotent.                                                                                         |
+| Coalesced, volatile presence                     | One presence message per room per 500 ms, whatever the traffic. A 20 s reconnect grace (FIFO, one timer per room) absorbs blips and reconnect storms.                                                                                  |
+| Admission control and backpressure               | Token buckets per IP and per process (`retryAfterMs` + jittered backoff), room capacity, slow-consumer kicks, and reliable state events vs droppable presence.                                                                         |
+| Modular monolith, in-memory (Phase 1)            | It runs inside the API process, with no new service. State is JSON and transitions are pure, so Redis snapshots and multi-replica ownership are the Phase 2 path.                                                                      |
+
+| Surface         | Where                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Creator menu    | Sidebar **Games** (`games.nav`: Games / Juegos / Jogos) → `/games` hub (Live Roulette + coming soon) — `app/(authed)/games/page.tsx`                                                                                                                                                                                                                                                                                                                         |
+| Configure       | `/games/roulette` — colors or text mode, `+` create slot, paste a list, live preview, spin duration — `components/games/roulette-config-form.tsx`                                                                                                                                                                                                                                                                                                            |
+| Host panel      | `/games/roulette/[roomId]` — synced wheel, the only Spin button, share link (copy / replace), audience, end — `components/games/host-control-panel.tsx`                                                                                                                                                                                                                                                                                                      |
+| Guest view      | `/live/[roomId]#t=…` — public, full screen, no app shell: invite + name → waiting lobby → spin → result — `components/live/guest-view.tsx`                                                                                                                                                                                                                                                                                                                   |
+| Shared pieces   | `components/live/roulette-wheel.tsx` (SVG, rAF, `rotationAt`), `hooks/use-live-room.ts` (socket, clock sync, seq reducer, backoff)                                                                                                                                                                                                                                                                                                                           |
+| API             | `apps/api/src/modules/live/` — `LiveController`, `LivePublicController` (`/live/peek`), `LiveGateway` (`/live` namespace), engine provider                                                                                                                                                                                                                                                                                                                   |
+| Screens         | `design/live-roulette/` (creator + guest flows, desktop, mobile, Spanish)                                                                                                                                                                                                                                                                                                                                                                                    |
+| Sound & effects | Web Audio synthesis, no files (`lib/live/roulette-sounds.ts`): whoosh at `startsAt`, a tick per slot (pitch = wheel speed), suspense drums over the last 28 %, win fanfare. Unlocked by the Join/Spin click, mute remembered. Effects follow `spinSpeed()`: light rays, motion blur (only when fast; auto "lite" on slow devices), suspense zoom, impact + shockwave, then `ResultReveal` (winner slam, rays, confetti) — only for spins the screen watched. |
+
+`LIVE_TOKEN_SECRETS` (comma-separated, first signs) is required in production;
+in development a secret is derived from `JWT_SECRET`.
+
+Domain events (`live.room.created`, `live.spin.settled`, `live.room.closed`)
+leave the engine through `onDomainEvent`. In step 2 the API publishes them
+with `DomainEventPublisher` (§7). **Known limit:** until the Redis snapshot
+lands, an API deploy ends the live roulettes.
 
 ---
 

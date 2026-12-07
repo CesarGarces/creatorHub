@@ -164,6 +164,14 @@ describe("getFriendlyError", () => {
     ["Error 20021: sensitive content detected", /content filter/],
     ["flagged by content_moderation", /content filter/],
     ["socket hang up", /^Something went wrong/],
+    [
+      "AI provider error: IMAGE_TO_IMAGE_UNSUPPORTED: flux does not support image-to-image editing",
+      /can't edit images/,
+    ],
+    [
+      "Source image error: the selected variation could not be loaded",
+      /couldn't load the source image/,
+    ],
   ])("maps %j to a friendly message", (raw, expected) => {
     expect(getFriendlyError(raw)).toMatch(expected);
   });
