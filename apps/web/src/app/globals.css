@@ -61,6 +61,19 @@
   --animate-widget-land: widget-land 0.36s cubic-bezier(0.2, 0.9, 0.3, 1.2)
     forwards;
   --animate-widget-pop: widget-pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.4);
+
+  /* Live games (Games → Roulette, ARCHITECTURE.md §14j). */
+  --animate-live-bulb: live-bulb 0.5s steps(2, jump-none) infinite;
+  --animate-live-pop: live-pop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+  --animate-live-ticker: live-ticker 4s ease-out both;
+  --animate-live-dot: live-dot 1.6s ease-in-out infinite;
+  --animate-live-bulb-win: live-bulb 0.16s steps(2, jump-none) 10;
+  --animate-live-flash: live-flash 0.45s ease-out both;
+  --animate-live-reveal-out: live-reveal-out 0.45s ease-in forwards;
+  --animate-live-slam: live-slam 0.75s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+  --animate-live-rise: live-rise 0.6s ease-out both;
+  --animate-live-ring: live-ring 1.4s ease-out infinite;
+  --animate-live-glow: live-glow 1.8s ease-in-out infinite;
 }
 
 @keyframes fade-in {
@@ -183,6 +196,288 @@
   100% {
     transform: scale(1);
   }
+}
+
+/* Live roulette: rim bulbs chase while spinning, the pointer flicks on
+   every segment it passes, the result pops in, join ticker fades out. */
+@keyframes live-bulb {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.25;
+  }
+}
+
+@keyframes live-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes live-ticker {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  12%,
+  80% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes live-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes live-pointer-tick {
+  0% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(-14deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+/* Spin effects: `--spin-speed` (0..1) is written every frame by the wheel
+   from the spin plan (spinSpeed); data-suspense = last stretch before
+   the stop; data-celebrate = the wheel just stopped on the winner. */
+.live-wheel {
+  --spin-speed: 0;
+}
+
+.live-rays {
+  opacity: calc(var(--spin-speed) * 0.9);
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(0, 187, 217, 0.2) 0deg 6deg,
+    transparent 6deg 18deg
+  );
+  mask-image: radial-gradient(circle, black 25%, transparent 70%);
+  -webkit-mask-image: radial-gradient(circle, black 25%, transparent 70%);
+  animation: live-rays-spin 9s linear infinite;
+  transition: opacity 0.4s ease-out;
+}
+
+.live-wheel[data-suspense] .live-rays {
+  opacity: 0.45;
+}
+
+.live-wheel[data-celebrate] .live-rays {
+  opacity: 1;
+  background: repeating-conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--win-color) 45%, transparent) 0deg 6deg,
+    transparent 6deg 18deg
+  );
+  animation-duration: 5s;
+}
+
+/* Own compositing layer: each frame repaints only the wheel, never the
+   page's big blurred backgrounds (measured ×2–3 fps on software GPUs). */
+.live-wheel-svg {
+  transition: transform 1.1s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+
+.live-wheel[data-suspense] .live-wheel-svg {
+  transform: scale(1.035);
+}
+
+.live-wheel[data-celebrate] .live-wheel-svg {
+  animation: live-impact 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.4);
+}
+
+.live-halo {
+  stroke-opacity: calc(0.28 + var(--spin-speed) * 0.6);
+}
+
+.live-wheel[data-suspense] .live-halo {
+  animation: live-halo-pulse 0.5s ease-in-out infinite;
+}
+
+.live-wheel[data-celebrate] .live-halo {
+  stroke: var(--win-color);
+  stroke-opacity: 0.9;
+}
+
+/* Motion blur only while really fast (first ~1.5 s): a filter forces a
+   re-raster of the rotor every frame, so it's not kept for the slow part. */
+.live-wheel[data-fast] .live-rotor-blur {
+  filter: blur(calc(var(--spin-speed) * 1.6px));
+}
+
+.live-wheel[data-lite] .live-rotor-blur {
+  filter: none;
+}
+
+.live-wheel[data-lite] .live-rays {
+  display: none;
+}
+
+.live-win-pulse {
+  animation: live-win-pulse 0.7s ease-in-out infinite;
+}
+
+.live-shockwave {
+  border-radius: 9999px;
+  border: 6px solid var(--win-color);
+  box-shadow:
+    0 0 40px var(--win-color),
+    inset 0 0 40px var(--win-color);
+  animation: live-shockwave 0.9s ease-out forwards;
+}
+
+.live-reveal-rays {
+  animation: live-rays-spin 14s linear infinite;
+}
+
+@keyframes live-rays-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes live-halo-pulse {
+  0%,
+  100% {
+    stroke-opacity: 0.45;
+  }
+  50% {
+    stroke-opacity: 0.95;
+  }
+}
+
+@keyframes live-impact {
+  0% {
+    transform: scale(1.035);
+  }
+  35% {
+    transform: scale(0.97) rotate(-0.6deg);
+  }
+  65% {
+    transform: scale(1.02) rotate(0.4deg);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes live-win-pulse {
+  0%,
+  100% {
+    stroke-width: 8px;
+    stroke-opacity: 1;
+  }
+  50% {
+    stroke-width: 16px;
+    stroke-opacity: 0.6;
+  }
+}
+
+@keyframes live-shockwave {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+@keyframes live-flash {
+  0% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes live-reveal-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes live-slam {
+  0% {
+    opacity: 0;
+    transform: scale(2.6);
+    filter: blur(8px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.92);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes live-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* `scale` (not `transform`): Tailwind v4's -translate-* utilities use the
+   `translate` property, which a transform animation would double up. */
+@keyframes live-ring {
+  0% {
+    scale: 0.6;
+    opacity: 0.9;
+  }
+  100% {
+    scale: 1.9;
+    opacity: 0;
+  }
+}
+
+@keyframes live-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.live-pointer {
+  transform-box: fill-box;
+  transform-origin: 50% 10%;
+}
+
+.live-pointer-tick {
+  animation: live-pointer-tick 0.12s ease-out;
 }
 
 * {

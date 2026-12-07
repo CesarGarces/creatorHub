@@ -28,7 +28,9 @@ export function liveTokenSecrets(
     .filter(Boolean);
   if (configured.length > 0) return configured;
   if (env.NODE_ENV === "production") {
-    throw new Error("LIVE_TOKEN_SECRETS is required in production");
+    throw new Error(
+      "LIVE_TOKEN_SECRETS is required in production (comma-separated; generate one with: openssl rand -hex 32)",
+    );
   }
   const base = env.JWT_SECRET || "default-secret";
   return [createHash("sha256").update(`live-engine:${base}`).digest("hex")];
