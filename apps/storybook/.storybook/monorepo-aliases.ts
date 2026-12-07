@@ -21,6 +21,12 @@ export const workspaceSourceAliases: Record<string, string> = {
     repoRoot,
     "packages/shared-types/src/index.ts",
   ),
+  // Browser-safe entry only (the root entry pulls in node:crypto/socket.io).
+  // Its dist is CommonJS and Rollup cannot see its named re-exports.
+  "@creator-hub/live-engine/client": path.join(
+    repoRoot,
+    "packages/live-engine/src/client.ts",
+  ),
 };
 
 /**
