@@ -172,6 +172,11 @@ const meta = {
       description: "“Clear history”.",
       table: { category: "Events" },
     },
+    onSendToVideo: {
+      description:
+        "“Animate in video”: use the variation as a video's starting image.",
+      table: { category: "Events" },
+    },
   },
   args: {
     open: true,
@@ -183,6 +188,7 @@ const meta = {
     onSelect: fn(),
     onClose: fn(),
     onClear: fn(),
+    onSendToVideo: fn(),
   },
 } satisfies Meta<typeof VariationsDrawer>;
 
@@ -196,7 +202,8 @@ export const BranchingHistory: Story = {};
 export const SelectVariation: Story = {
   play: async ({ canvasElement, args }) => {
     const drawer = within(canvasElement).getByRole("dialog");
-    const first = within(drawer).getByRole("button", { name: /#1$/ });
+    // The variation itself (not its "Animate in video · #1" action).
+    const first = within(drawer).getByRole("button", { name: /^[^·]+#1$/ });
     await userEvent.click(first);
     await expect(args.onSelect).toHaveBeenCalledWith(VARIATION_CAT.id);
     await expect(first).toHaveAttribute("aria-pressed", "true");
@@ -210,6 +217,17 @@ export const PreviewingAnotherVariation: Story = {
 
 /** Locked while a generation runs. */
 export const Generating: Story = { args: { disabled: true } };
+
+/** “Animate in video” on a variation sends it to the video generator. */
+export const AnimateInVideo: Story = {
+  play: async ({ canvasElement, args }) => {
+    const drawer = within(canvasElement).getByRole("dialog");
+    await userEvent.click(
+      within(drawer).getByRole("button", { name: /· #4$/ }),
+    );
+    await expect(args.onSendToVideo).toHaveBeenCalledWith(VARIATION_HAT.id);
+  },
+};
 
 export const Empty: Story = { args: { variations: [] } };
 

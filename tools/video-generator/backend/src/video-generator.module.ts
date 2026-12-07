@@ -9,6 +9,7 @@ import { VideoService } from "./video.service";
 import { VideoController } from "./video.controller";
 import { VideoProcessor } from "./video.processor";
 import { MarketingEventService } from "./use-cases/marketing-event.service";
+import { VideoSourceService } from "./video-source.service";
 
 @Module({
   imports: [
@@ -20,7 +21,12 @@ import { MarketingEventService } from "./use-cases/marketing-event.service";
     BullModule.registerQueue({ name: "video-generation" }),
   ],
   controllers: [VideoController],
-  providers: [VideoService, VideoProcessor, MarketingEventService],
+  providers: [
+    VideoService,
+    VideoProcessor,
+    MarketingEventService,
+    VideoSourceService,
+  ],
   exports: [VideoService],
 })
 export class VideoGeneratorModule {}

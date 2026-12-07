@@ -9,7 +9,10 @@ const loadImageInput = vi.hoisted(() => vi.fn());
 
 vi.mock("@creator-hub/database", () => ({ prisma }));
 vi.mock("@creator-hub/billing", () => ({ CreditService: class {} }));
-vi.mock("@creator-hub/storage", () => ({ StorageService: class {} }));
+vi.mock("@creator-hub/storage", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  StorageService: class {},
+}));
 vi.mock("@creator-hub/analytics", () => ({ PlatformUsageLogger: class {} }));
 vi.mock("@creator-hub/domain-events", () => ({
   DOMAIN_EVENT_PUBLISHER: "DOMAIN_EVENT_PUBLISHER",

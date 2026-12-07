@@ -15,6 +15,7 @@ import {
   MODEL_TURBO,
   TEXT_ONLY_IMAGE_MODELS,
 } from "../fixtures/thumbnail";
+import { VIDEO_MODELS, VIDEO_WAN_I2V } from "../fixtures/video";
 
 const TEXT_MODELS: ModelOption[] = [
   {
@@ -109,9 +110,9 @@ const meta = {
     },
     requiredCapability: {
       description:
-        "Capability the next request needs (`imageToImage` while a source image is set): other models are disabled.",
+        "Capability the next request needs (`imageToImage` while a source image is set, `imageToVideo` while a video has a starting image): other models are disabled.",
       control: "inline-radio",
-      options: [undefined, "imageToImage"],
+      options: [undefined, "imageToImage", "imageToVideo"],
     },
     emptyMessage: {
       description: "Text when no model matches.",
@@ -192,6 +193,39 @@ export const NoEditingModels: Story = {
   parameters: { api: { "/ai/models": TEXT_ONLY_IMAGE_MODELS } },
   play: async ({ canvasElement }) => {
     await openMenu(canvasElement);
+  },
+};
+
+/** Video models: which can start from an image, which need one. */
+export const VideoModelsMenu: Story = {
+  args: { toolModes: ["video"], value: VIDEO_MODELS[0]!.modelId },
+  parameters: { api: { "/ai/models": VIDEO_MODELS } },
+  play: async ({ canvasElement }) => {
+    const menu = await openMenu(canvasElement);
+    const i2v = menu.getByRole("option", { name: /Image-to-Video/ });
+    await expect(
+      i2v.querySelector('[data-model-capability="image-required"]'),
+    ).not.toBeNull();
+  },
+};
+
+/**
+ * An image is attached in the video generator: text-to-video-only models
+ * are disabled.
+ */
+export const VideoRequiresImageToVideo: Story = {
+  args: {
+    toolModes: ["video"],
+    value: VIDEO_WAN_I2V.modelId,
+    requiredCapability: "imageToVideo",
+  },
+  parameters: { api: { "/ai/models": VIDEO_MODELS } },
+  play: async ({ canvasElement }) => {
+    const menu = await openMenu(canvasElement);
+    await expect(
+      menu.getByRole("option", { name: /Text-to-Video/ }),
+    ).toBeDisabled();
+    await expect(menu.getByRole("option", { name: /Seedance/ })).toBeEnabled();
   },
 };
 

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -20,7 +21,24 @@ import { TopBar } from "@/components/layout/top-bar";
 import { LiquidEtherBackground } from "@/components/animations";
 import { UpgradeModal } from "@/components/modals/upgrade-modal";
 import { useToolQueryParams } from "@/hooks/use-tool-query-params";
-import { ProviderSelect } from "@/components/provider-select";
+import {
+  MODEL_SETTINGS_HREF,
+  ProviderSelect,
+  type ModelOption,
+} from "@/components/provider-select";
+import { VideoSourcePicker } from "@/components/video/video-source-picker";
+import { useVideoText } from "@/hooks/use-video-text";
+import {
+  compatibilityGap,
+  getVideoCapabilities,
+  pickCompatibleModel,
+} from "@/lib/thumbnail/model-capabilities";
+import {
+  isVideoModelCapabilityError,
+  isVideoSourceError,
+  toVideoSourceRequest,
+  videoSourcePreview,
+} from "@/lib/video/video-source";
 import { Volume2, VolumeX } from "lucide-react";
 import { useI18n } from "@/i18n/i18n-provider";
 import { localizeError } from "@/i18n/errors";
@@ -73,7 +91,8 @@ export default function VideoGeneratorPage() {
     aiProvider,
     aspectRatio,
     model,
-    imageUrl,
+    source,
+    sourceError,
     duration,
     audioEnabled,
     quality,
@@ -82,7 +101,9 @@ export default function VideoGeneratorPage() {
     setAiProvider,
     setAspectRatio,
     setModel,
-    setImageUrl,
+    attachSource,
+    clearSource,
+    setSourceError,
     setDuration,
     setAudioEnabled,
     setQuality,
@@ -91,17 +112,45 @@ export default function VideoGeneratorPage() {
     setReady,
     setFailed,
     addVariation,
-    reset,
     resetAll,
   } = useVideoStore();
+  const videoText = useVideoText();
 
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [showVariations, setShowVariations] = useState(false);
-  const [isDragOver, setIsDragOver] = useState(false);
   const lastCompletedRef = useRef<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const isI2V = model === "Wan-AI/Wan2.2-I2V-A14B";
+  // ─── Models & image-to-video capabilities ────────────────────────────────
+  // The models listed in the selector (user's menu, favorites first).
+  const [menuModels, setMenuModels] = useState<ModelOption[]>([]);
+  const selectedModel = useMemo(
+    () => menuModels.find((m) => m.modelId === model) ?? null,
+    [menuModels, model],
+  );
+  const videoCaps = selectedModel ? getVideoCapabilities(selectedModel) : null;
+  const hasSource = !!source;
+  // An image is attached but the model can't start from one.
+  const sourceBlocked =
+    hasSource && !!selectedModel && !videoCaps?.imageToVideo;
+  // The model only works with a starting image and none is attached.
+  const needsImage = !hasSource && !!videoCaps?.requiresImage;
+  const compatibleModel = useMemo(
+    () => pickCompatibleModel(menuModels, "imageToVideo", plan),
+    [menuModels, plan],
+  );
+  const imageModelGap = useMemo(
+    () => compatibilityGap(menuModels, "imageToVideo", plan),
+    [menuModels, plan],
+  );
+  const selectModel = useCallback(
+    (m: ModelOption) => {
+      setModel(m.modelId);
+      setAiProvider(m.providerSlug);
+    },
+    [setModel, setAiProvider],
+  );
+  // Model switched automatically for the image (restored when it's removed).
+  const autoSwitchRef = useRef<{ from: ModelOption; to: string } | null>(null);
 
   // Detect Seedance models for advanced settings
   const isSeedance = model.toLowerCase().includes("seedance");
@@ -114,7 +163,7 @@ export default function VideoGeneratorPage() {
     : QUALITY_OPTIONS.default;
 
   // Calculate dynamic credits: cost per second × duration
-  const [selectedModelCreditCost, setSelectedModelCreditCost] = useState(50);
+  const selectedModelCreditCost = selectedModel?.creditCost ?? 50;
   const estimatedCredits = supportsAdvancedSettings
     ? selectedModelCreditCost * duration
     : selectedModelCreditCost;
@@ -165,64 +214,17 @@ export default function VideoGeneratorPage() {
     }
   }, [status, videoUrl, videoId, addVariation]);
 
-  useEffect(() => {
-    if (model !== "Wan-AI/Wan2.2-I2V-A14B") {
-      setImageUrl(null);
-    }
-  }, [model, setImageUrl]);
-
   const _tool = tools.find((t) => t.id === "video-generator");
-  const isProcessing = status === "GENERATING" || status === "REVEALING";
   const selectedDimensions =
     videoAspectRatios.find((ar) => ar.id === aspectRatio) ||
     videoAspectRatios[0]!;
 
-  const handleFileSelect = (file: File) => {
-    if (!file.type.startsWith("image/")) {
-      toast.error(t("video.selectImageFile"));
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      toast.error(t("video.imageTooLarge"));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      setImageUrl(e.target?.result as string);
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragOver(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragOver(false);
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file) handleFileSelect(file);
-  };
-
   const generateMutation = useMutation({
-    mutationFn: async () => {
-      return api.post<{ success: boolean; data: { jobId: string } }>(
-        "/tools/video-generator/generate",
-        {
-          prompt,
-          model,
-          provider: aiProvider,
-          aspectRatio,
-          imageUrl: isI2V ? imageUrl : undefined,
-        },
-      );
-    },
+    mutationFn: async (payload: Record<string, unknown>) =>
+      api.post<{
+        success: boolean;
+        data: { jobId: string; mode?: string };
+      }>("/tools/video-generator/generate", payload),
     onSuccess: (response) => {
       const jobId = response?.data?.jobId;
       if (!jobId) {
@@ -234,48 +236,108 @@ export default function VideoGeneratorPage() {
     },
     onError: (error: any) => {
       const message = localizeError(error, "video.failed");
+      // Nothing was generated: keep the canvas, prompt, model and image.
+      if (isVideoSourceError(error)) {
+        setSourceError(message);
+        toast.error(message);
+        return;
+      }
+      if (isVideoModelCapabilityError(error)) {
+        toast.error(message, {
+          action:
+            hasSource && compatibleModel
+              ? {
+                  label: videoText("switchModel"),
+                  onClick: () => selectModel(compatibleModel),
+                }
+              : undefined,
+        });
+        return;
+      }
       setFailed(message);
       toast.error(message);
     },
   });
 
+  const isProcessing =
+    status === "GENERATING" ||
+    status === "REVEALING" ||
+    generateMutation.isPending;
+
+  // An image is attached and the model can't use it: switch to one that can
+  // (with undo), like the thumbnail generator does for editing.
+  useEffect(() => {
+    if (!sourceBlocked || isProcessing || !compatibleModel || !selectedModel) {
+      return;
+    }
+    const from = selectedModel;
+    autoSwitchRef.current = { from, to: compatibleModel.modelId };
+    selectModel(compatibleModel);
+    toast.info(
+      videoText("autoSwitched", { model: compatibleModel.displayName }),
+      {
+        id: "video-model-switch",
+        action: {
+          label: videoText("undo"),
+          onClick: () => {
+            autoSwitchRef.current = null;
+            clearSource();
+            selectModel(from);
+          },
+        },
+      },
+    );
+  }, [
+    sourceBlocked,
+    isProcessing,
+    compatibleModel,
+    selectedModel,
+    selectModel,
+    clearSource,
+    videoText,
+  ]);
+
+  // Image removed: back to the text-to-video model the user had.
+  useEffect(() => {
+    const auto = autoSwitchRef.current;
+    if (hasSource || !auto) return;
+    autoSwitchRef.current = null;
+    if (model !== auto.to) return; // the user picked another model meanwhile
+    const from = menuModels.find((m) => m.modelId === auto.from.modelId);
+    if (!from) return;
+    selectModel(from);
+    toast.info(videoText("restoredModel", { model: from.displayName }), {
+      id: "video-model-switch",
+    });
+  }, [hasSource, model, menuModels, selectModel, videoText]);
+
   const handleGenerate = () => {
-    if (!prompt.trim()) return;
-    if (isI2V && !imageUrl) {
+    if (isProcessing) return;
+    if (!hasSource && !prompt.trim()) return;
+    if (needsImage) {
       toast.error(t("video.sourceImageRequired"));
       return;
     }
-    const payload = {
+    if (sourceBlocked) {
+      toast.error(
+        videoText("modelCantUseImage", {
+          model: selectedModel?.displayName ?? model,
+        }),
+      );
+      return;
+    }
+    setSourceError(null);
+    generateMutation.reset();
+    generateMutation.mutate({
       prompt,
       model,
       provider: aiProvider,
       aspectRatio,
-      imageUrl: isI2V ? imageUrl : undefined,
+      ...(source && { source: toVideoSourceRequest(source) }),
       duration: supportsAdvancedSettings ? duration : undefined,
       audioEnabled: supportsAdvancedSettings ? audioEnabled : undefined,
       quality: supportsAdvancedSettings ? quality : undefined,
-    };
-    reset();
-    generateMutation.reset();
-    api
-      .post<{ success: boolean; data: { jobId: string } }>(
-        "/tools/video-generator/generate",
-        payload,
-      )
-      .then((response) => {
-        const jobId = response?.data?.jobId;
-        if (!jobId) {
-          toast.error(t("toolShared.noJobId"));
-          return;
-        }
-        lastCompletedRef.current = null;
-        startGeneration("video-generator", jobId);
-      })
-      .catch((error: any) => {
-        const message = localizeError(error, "video.failed");
-        setFailed(message);
-        toast.error(message);
-      });
+    });
   };
 
   return (
@@ -349,116 +411,45 @@ export default function VideoGeneratorPage() {
       >
         {/* Left Panel - Controls */}
         <div className="w-full border-b border-border bg-surface p-4 sm:p-5 space-y-6 flex-shrink-0 lg:w-80 lg:border-b-0 lg:border-r lg:overflow-y-auto lg:overscroll-contain">
+          <VideoSourcePicker
+            source={source}
+            sourceError={sourceError}
+            required={!!videoCaps?.requiresImage}
+            disabled={isProcessing}
+            onAttach={attachSource}
+            onRemove={clearSource}
+            text={videoText}
+          />
+
           <div>
-            <label className="block text-sm font-medium text-text-muted mb-2">
-              {t("toolShared.prompt")}
+            <label
+              htmlFor="video-prompt"
+              className="block text-sm font-medium text-text-muted mb-2"
+            >
+              {hasSource ? videoText("motionLabel") : t("toolShared.prompt")}
             </label>
             <textarea
+              id="video-prompt"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder={t("video.promptPlaceholder")}
+              placeholder={
+                hasSource
+                  ? videoText("motionPlaceholder")
+                  : t("video.promptPlaceholder")
+              }
+              aria-describedby={hasSource ? "video-motion-hint" : undefined}
               disabled={isProcessing}
               className="w-full h-32 rounded-lg border border-border bg-surface-elevated px-3 py-2.5 text-sm text-text placeholder:text-text-dim outline-none focus:border-primary focus:ring-1 focus:ring-primary resize-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             />
+            {hasSource && (
+              <p
+                id="video-motion-hint"
+                className="mt-1 text-[11px] leading-snug text-text-dim"
+              >
+                {videoText("motionHint")}
+              </p>
+            )}
           </div>
-
-          {/* Image Upload - Only for I2V model */}
-          {isI2V && (
-            <div>
-              <label className="block text-sm font-medium text-text-muted mb-2">
-                {t("video.sourceImage")}
-              </label>
-              {imageUrl ? (
-                <div className="relative rounded-lg border border-border bg-surface-elevated overflow-hidden">
-                  <img
-                    src={imageUrl}
-                    alt={t("video.sourceImageAlt")}
-                    className="w-full h-40 object-contain bg-black/20"
-                  />
-                  <button
-                    onClick={() => setImageUrl(null)}
-                    disabled={isProcessing}
-                    className="absolute top-2 right-2 p-1.5 rounded-md bg-black/60 text-text-muted hover:text-text hover:bg-black/80 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                    aria-label={t("toolShared.removeImage")}
-                  >
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M18 6 6 18" />
-                      <path d="m6 6 12 12" />
-                    </svg>
-                  </button>
-                  <div className="px-3 py-2 border-t border-border">
-                    <p className="text-[11px] text-text-dim truncate">
-                      {t("video.imageLoaded")}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div
-                  onDragOver={handleDragOver}
-                  onDragLeave={handleDragLeave}
-                  onDrop={handleDrop}
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 transition-all cursor-pointer ${
-                    isDragOver
-                      ? "border-primary bg-primary/5"
-                      : "border-border hover:border-primary/40 hover:bg-surface-elevated/50"
-                  }`}
-                >
-                  <div
-                    className={`p-2 rounded-lg transition-colors ${isDragOver ? "bg-primary/10" : "bg-surface-elevated"}`}
-                  >
-                    <svg
-                      width="24"
-                      height="24"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="text-text-dim"
-                    >
-                      <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7" />
-                      <line x1="16" x2="22" y1="5" y2="5" />
-                      <line x1="19" x2="19" y1="2" y2="8" />
-                      <circle cx="9" cy="9" r="2" />
-                      <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-                    </svg>
-                  </div>
-                  <div className="text-center">
-                    <p className="text-xs font-medium text-text-muted">
-                      {isDragOver
-                        ? t("video.dropHere")
-                        : t("video.dragOrClick")}
-                    </p>
-                    <p className="text-[11px] text-text-dim mt-0.5">
-                      {t("video.fileHint")}
-                    </p>
-                  </div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleFileSelect(file);
-                      e.target.value = "";
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-          )}
 
           <div>
             <label className="block text-sm font-medium text-text-muted mb-3">
@@ -509,13 +500,74 @@ export default function VideoGeneratorPage() {
             toolModes={["video"]}
             value={model}
             onChange={(_modelId, m) => {
-              setModel(m.modelId);
-              setAiProvider(m.providerSlug);
-              setSelectedModelCreditCost(m.creditCost);
+              // A manual pick replaces any automatic switch.
+              if (autoSwitchRef.current?.to !== m.modelId) {
+                autoSwitchRef.current = null;
+              }
+              selectModel(m);
             }}
+            onModelsChange={setMenuModels}
+            requiredCapability={hasSource ? "imageToVideo" : undefined}
             disabled={isProcessing}
             label={t("video.videoModel")}
           />
+
+          {sourceBlocked && !compatibleModel && (
+            <div
+              role="alert"
+              data-testid="video-model-warning"
+              className="rounded-lg border border-warning/30 bg-warning/5 p-3 space-y-2"
+            >
+              <p className="text-xs font-medium text-warning">
+                {videoText("modelCantUseImage", {
+                  model: selectedModel?.displayName ?? model,
+                })}
+              </p>
+              <p className="text-xs text-text-muted">
+                {imageModelGap === "locked"
+                  ? videoText("noImageModelsLocked")
+                  : videoText("noImageModels")}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {imageModelGap === "locked" ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setShowUpgradeModal(true)}
+                  >
+                    {videoText("seePlans")}
+                  </Button>
+                ) : (
+                  <Link
+                    href={MODEL_SETTINGS_HREF}
+                    className="text-xs font-medium text-primary underline underline-offset-2"
+                  >
+                    {videoText("addModel")}
+                  </Link>
+                )}
+                <Button variant="ghost" size="sm" onClick={clearSource}>
+                  {t("toolShared.removeImage")}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {needsImage && (
+            <div
+              role="status"
+              data-testid="video-needs-image"
+              className="rounded-lg border border-warning/30 bg-warning/5 p-3"
+            >
+              <p className="text-xs font-medium text-warning">
+                {videoText("modelNeedsImage", {
+                  model: selectedModel?.displayName ?? model,
+                })}
+              </p>
+              <p className="mt-0.5 text-xs text-text-muted">
+                {videoText("modelNeedsImageHint")}
+              </p>
+            </div>
+          )}
 
           {/* Advanced Settings - Only for Seedance models */}
           {supportsAdvancedSettings && (
@@ -614,22 +666,27 @@ export default function VideoGeneratorPage() {
 
           <div className="pt-2">
             <Button
+              data-testid="video-generate"
               variant="glow"
               size="lg"
               className="w-full"
               isLoading={isProcessing}
               disabled={
-                !prompt.trim() ||
+                (!hasSource && !prompt.trim()) ||
                 !creditsHydrated ||
                 balance < estimatedCredits ||
                 isProcessing ||
-                (isI2V && !imageUrl)
+                needsImage ||
+                (sourceBlocked && !compatibleModel) ||
+                !!sourceError
               }
               onClick={handleGenerate}
             >
               {isProcessing
                 ? t("common.actions.generating")
-                : t("video.generate")}
+                : hasSource
+                  ? videoText("animate")
+                  : t("video.generate")}
             </Button>
             {creditsHydrated && balance < estimatedCredits && (
               <p className="mt-2 text-xs text-error text-center">
@@ -692,7 +749,27 @@ export default function VideoGeneratorPage() {
           >
             <LiquidEtherBackground />
 
-            {status === "IDLE" && !videoUrl && (
+            {source &&
+              (status === "GENERATING" ||
+                status === "REVEALING" ||
+                (status === "IDLE" && !videoUrl)) && (
+                <div className="absolute inset-0 flex items-center justify-center animate-fade-in">
+                  <img
+                    src={videoSourcePreview(source)}
+                    alt=""
+                    className={`max-h-full w-full rounded-xl object-contain ${
+                      status === "IDLE" ? "opacity-70" : "opacity-25 blur-[1px]"
+                    }`}
+                  />
+                  {status === "IDLE" && (
+                    <span className="absolute bottom-3 rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white">
+                      {videoText("modeImageToVideo")}
+                    </span>
+                  )}
+                </div>
+              )}
+
+            {status === "IDLE" && !videoUrl && !source && (
               <div className="absolute inset-0 flex items-center justify-center">
                 <EmptyState
                   icon="🎬"

@@ -1,9 +1,9 @@
 import { Processor, WorkerHost, OnWorkerEvent } from "@nestjs/bullmq";
 import { Job } from "bullmq";
 import { Inject } from "@nestjs/common";
-import { AIEngineService } from "@creator-hub/ai-engine";
+import { AIEngineService, loadImageInput } from "@creator-hub/ai-engine";
 import { CreditService } from "@creator-hub/billing";
-import { StorageService } from "@creator-hub/storage";
+import { StorageService, splitStoragePath } from "@creator-hub/storage";
 import { prisma } from "@creator-hub/database";
 import { Logger, getFriendlyError } from "@creator-hub/shared-utils";
 import { PlatformUsageLogger } from "@creator-hub/analytics";
@@ -16,6 +16,10 @@ import type {
   VideoFailedEvent,
 } from "@creator-hub/shared-types";
 import ffmpegPath from "ffmpeg-static";
+import {
+  VideoSourceService,
+  type VideoJobSource,
+} from "./video-source.service";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { writeFile, unlink, readFile } from "fs/promises";
@@ -23,6 +27,28 @@ import { tmpdir } from "os";
 import { join } from "path";
 
 const execFileAsync = promisify(execFile);
+
+export interface VideoJobData {
+  userId: string;
+  /** Prompt sent to the model (motion prompt + identity hint for i2v). */
+  prompt: string;
+  /** The user's own motion prompt (image-to-video), if any. */
+  motionPrompt?: string | null;
+  /** Starting image (image-to-video): a job-owned copy. */
+  source?: VideoJobSource;
+  /** @deprecated jobs enqueued before `source` (data URI or URL). */
+  imageUrl?: string;
+  model: string;
+  provider: string;
+  providerId?: string;
+  providerTier?: "FREE" | "PRO";
+  creditCost: number;
+  width: number;
+  height: number;
+  duration?: number;
+  audioEnabled?: boolean;
+  quality?: string;
+}
 
 const VIDEO_COMPLETED_CHANNEL = "video:completed";
 const VIDEO_FAILED_CHANNEL = "video:failed";
@@ -38,27 +64,33 @@ export class VideoProcessor extends WorkerHost {
     private usageLogger: PlatformUsageLogger,
     @Inject(DOMAIN_EVENT_PUBLISHER)
     private eventPublisher: DomainEventPublisher,
+    private videoSources: VideoSourceService,
   ) {
     super();
   }
 
-  async process(
-    job: Job<{
-      userId: string;
-      prompt: string;
-      imageUrl?: string;
-      model: string;
-      provider: string;
-      providerId?: string;
-      providerTier?: "FREE" | "PRO";
-      creditCost: number;
-      width: number;
-      height: number;
-      duration?: number;
-      audioEnabled?: boolean;
-      quality?: string;
-    }>,
-  ): Promise<{
+  async process(job: Job<VideoJobData>): Promise<{
+    userId: string;
+    key: string;
+    bucket: string;
+    videoId: string;
+  }> {
+    let succeeded = false;
+    try {
+      const result = await this.generate(job);
+      succeeded = true;
+      return result;
+    } finally {
+      // The source copy belongs to the job: drop it once the job is done
+      // (after the last attempt, should retries ever be configured).
+      const attempts = job.opts?.attempts ?? 1;
+      if (succeeded || (job.attemptsMade ?? 0) + 1 >= attempts) {
+        await this.videoSources.cleanup(job.data.source?.ref);
+      }
+    }
+  }
+
+  private async generate(job: Job<VideoJobData>): Promise<{
     userId: string;
     key: string;
     bucket: string;
@@ -111,11 +143,12 @@ export class VideoProcessor extends WorkerHost {
       }
     }
 
-    const resolvedImageUrl = imageUrl;
-    this.logger.info(`Video processor imageUrl check`, {
-      hasImage: !!imageUrl,
-      startsWithData: imageUrl?.startsWith("data:image"),
-      urlPreview: imageUrl ? imageUrl.slice(0, 80) : null,
+    // Image-to-video: the starting image as a data URI, so every provider
+    // can use it (they can't reach private/local storage URLs).
+    const resolvedImageUrl = await this.resolveSourceImage(job.data);
+    this.logger.info(`Video source image`, {
+      mode: resolvedImageUrl ? "image-to-video" : "text-to-video",
+      sourceKind: job.data.source?.kind ?? (imageUrl ? "legacy" : null),
     });
 
     const startTime = Date.now();
@@ -213,13 +246,15 @@ export class VideoProcessor extends WorkerHost {
     const processingTimeMs = Date.now() - startTime;
     const isProModel = providerTier === "PRO";
 
+    const source = job.data.source;
     const video = await prisma.generatedImage.create({
       data: {
         userId,
         toolId: "video-generator",
         providerId,
         type: "VIDEO",
-        prompt,
+        // What the user asked for (not the identity hint sent with i2v).
+        prompt: source ? job.data.motionPrompt || prompt : prompt,
         provider: result.provider,
         storageProvider: this.storageService.getProvider(),
         model: result.model,
@@ -228,9 +263,19 @@ export class VideoProcessor extends WorkerHost {
         url: `${uploadResult.bucket}/${uploadResult.key}`,
         credits: creditCost,
         isProModel,
-        metadata: thumbnailKey
-          ? { thumbnailKey: `${uploadResult.bucket}/${thumbnailKey}` }
-          : undefined,
+        metadata:
+          thumbnailKey || source
+            ? {
+                ...(thumbnailKey && {
+                  thumbnailKey: `${uploadResult.bucket}/${thumbnailKey}`,
+                }),
+                ...(source && {
+                  mode: "image-to-video",
+                  source: { kind: source.kind, ...source.origin },
+                  motionPrompt: job.data.motionPrompt ?? null,
+                }),
+              }
+            : undefined,
       },
     });
 
@@ -256,6 +301,31 @@ export class VideoProcessor extends WorkerHost {
       bucket: uploadResult.bucket,
       videoId: video.id,
     };
+  }
+
+  /** Data URI of the job's starting image, or undefined (text-to-video). */
+  private async resolveSourceImage(
+    data: VideoJobData,
+  ): Promise<string | undefined> {
+    if (!data.source) return data.imageUrl || undefined; // legacy jobs
+    try {
+      const path = splitStoragePath(data.source.ref);
+      if (!path) throw new Error("invalid storage path");
+      const url = await this.storageService.getPresignedDownloadUrl(
+        path.bucket,
+        path.key,
+        600,
+      );
+      return (await loadImageInput(url)).dataUri;
+    } catch (error) {
+      this.logger.error("Could not load the video source image", {
+        error: (error as Error).message,
+        kind: data.source.kind,
+      });
+      throw new Error(
+        "Source image error: the starting image could not be loaded. Attach it again and retry.",
+      );
+    }
   }
 
   @OnWorkerEvent("completed")

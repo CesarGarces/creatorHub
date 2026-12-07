@@ -89,6 +89,15 @@ const en = {
   fromAsset: "From saved asset",
   editingAsset: "Editing your saved asset",
   drawerHoldNotice: "Temporary until you save one",
+  sendToVideo: "Animate in video",
+  sendToVideoTitle: "Use this image as the first frame of a video",
+  sentToVideo: "Image sent to the video generator",
+  capabilityImageToVideo: "Image → video",
+  capabilityImageToVideoTitle: "Can start from an image (image-to-video)",
+  capabilityImageRequired: "Needs image",
+  capabilityImageRequiredTitle: "Only works with a starting image",
+  incompatibleVideoOption: "Text-to-video only",
+  videoModelIncompatible: "{model} can't start from an image.",
 } as const;
 
 export type ThumbnailEditCopyKey = keyof typeof en;
@@ -181,6 +190,15 @@ const es: CopyTable = {
   fromAsset: "Desde asset guardado",
   editingAsset: "Editando tu asset guardado",
   drawerHoldNotice: "Temporales hasta que guardes una",
+  sendToVideo: "Animar en video",
+  sendToVideoTitle: "Usar esta imagen como primer fotograma de un video",
+  sentToVideo: "Imagen enviada al generador de video",
+  capabilityImageToVideo: "Imagen → video",
+  capabilityImageToVideoTitle: "Puede partir de una imagen (imagen a video)",
+  capabilityImageRequired: "Requiere imagen",
+  capabilityImageRequiredTitle: "Solo funciona con una imagen inicial",
+  incompatibleVideoOption: "Solo texto a video",
+  videoModelIncompatible: "{model} no puede partir de una imagen.",
 };
 
 const pt: CopyTable = {
@@ -269,6 +287,15 @@ const pt: CopyTable = {
   fromAsset: "Do asset salvo",
   editingAsset: "Editando seu asset salvo",
   drawerHoldNotice: "Temporárias até salvar uma",
+  sendToVideo: "Animar em vídeo",
+  sendToVideoTitle: "Usar esta imagem como primeiro quadro de um vídeo",
+  sentToVideo: "Imagem enviada ao gerador de vídeo",
+  capabilityImageToVideo: "Imagem → vídeo",
+  capabilityImageToVideoTitle: "Pode começar de uma imagem (imagem para vídeo)",
+  capabilityImageRequired: "Requer imagem",
+  capabilityImageRequiredTitle: "Só funciona com uma imagem inicial",
+  incompatibleVideoOption: "Somente texto para vídeo",
+  videoModelIncompatible: "{model} não pode começar de uma imagem.",
 };
 
 export const THUMBNAIL_EDIT_COPY: Record<"en" | "es" | "pt", CopyTable> = {

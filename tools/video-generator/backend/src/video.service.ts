@@ -10,11 +10,38 @@ import { prisma, resolveProviderSlug } from "@creator-hub/database";
 import { Logger, getFriendlyError } from "@creator-hub/shared-utils";
 import { Queue } from "bullmq";
 import { InjectQueue } from "@nestjs/bullmq";
+import {
+  IMAGE_TO_VIDEO_UNSUPPORTED,
+  VIDEO_SOURCE_IMAGE_REQUIRED,
+  buildImageToVideoPrompt,
+  resolveVideoModelCapabilities,
+  type VideoSourceRequest,
+} from "@creator-hub/shared-types";
 import { MarketingEventService } from "./use-cases/marketing-event.service";
+import { VideoSourceService } from "./video-source.service";
 
 export interface EnqueuedVideo {
   jobId: string;
+  /** How the video is made: from the prompt or from a starting image. */
+  mode: "text-to-video" | "image-to-video";
+  sourceKind: VideoSourceRequest["kind"] | null;
 }
+
+export interface GenerateVideoParams {
+  userId: string;
+  /** Scene (text-to-video) or motion (image-to-video, optional) prompt. */
+  prompt?: string;
+  /** Starting image (image-to-video). */
+  source?: VideoSourceRequest | null;
+  model?: string;
+  provider?: string;
+  aspectRatio?: string;
+  duration?: number;
+  audioEnabled?: boolean;
+  quality?: string;
+}
+
+const DEFAULT_MODEL = "Wan-AI/Wan2.2-T2V-A14B";
 
 @Injectable()
 export class VideoService {
@@ -27,30 +54,22 @@ export class VideoService {
     private marketingEventService: MarketingEventService,
     private providerRegistry: ProviderRegistry,
     @InjectQueue("video-generation") private videoQueue: Queue,
+    private videoSources: VideoSourceService,
   ) {}
 
-  async generate(params: {
-    userId: string;
-    prompt: string;
-    imageUrl?: string;
-    model?: string;
-    provider?: string;
-    aspectRatio?: string;
-    duration?: number;
-    audioEnabled?: boolean;
-    quality?: string;
-  }): Promise<EnqueuedVideo> {
+  async generate(params: GenerateVideoParams): Promise<EnqueuedVideo> {
+    const motionPrompt = params.prompt?.trim() || "";
+    const source = params.source ?? null;
+    if (!source && !motionPrompt) {
+      throw new BadRequestException("Prompt is required");
+    }
+
     const user = await prisma.user.findUnique({
       where: { id: params.userId },
     });
     if (!user) throw new NotFoundException("User not found");
 
-    const model = params.model || "Wan-AI/Wan2.2-T2V-A14B";
-    if (model.includes("I2V") && !params.imageUrl) {
-      throw new BadRequestException(
-        "Image-to-Video model requires a source image",
-      );
-    }
+    const model = params.model || DEFAULT_MODEL;
 
     const providerSlug = await resolveProviderSlug(
       params.provider || "siliconflow-video",
@@ -69,18 +88,54 @@ export class VideoService {
       );
     }
 
-    // Verify the specific model is active
-    const modelId = params.model || "Wan-AI/Wan2.2-T2V-A14B";
+    // Verify the specific model is active and can do what is asked.
+    const modelId = model;
     const modelMetadataCheck = await prisma.modelMetadata.findUnique({
       where: {
         providerSlug_modelId: { providerSlug, modelId },
       },
-      select: { isActive: true, displayName: true, creditCost: true },
+      select: {
+        isActive: true,
+        displayName: true,
+        creditCost: true,
+        taskType: true,
+        supportsVision: true,
+        tags: true,
+        supportsImageToVideo: true,
+        supportsTextToVideo: true,
+      },
     });
     if (modelMetadataCheck && !modelMetadataCheck.isActive) {
       throw new BadRequestException(
         `Model "${modelMetadataCheck.displayName}" is currently inactive. Please select a different model.`,
       );
+    }
+
+    const capabilities = resolveVideoModelCapabilities({
+      providerSlug,
+      modelId,
+      taskType: modelMetadataCheck?.taskType ?? "video-generation",
+      supportsVision: modelMetadataCheck?.supportsVision,
+      tags: modelMetadataCheck?.tags,
+      supportsImageToVideo: modelMetadataCheck?.supportsImageToVideo,
+      supportsTextToVideo: modelMetadataCheck?.supportsTextToVideo,
+    });
+    const modelName = modelMetadataCheck?.displayName || modelId;
+    if (source && !capabilities.imageToVideo) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: "Bad Request",
+        code: IMAGE_TO_VIDEO_UNSUPPORTED,
+        message: `Model "${modelName}" can't start from an image (image-to-video). Choose a model that supports image-to-video or remove the image.`,
+      });
+    }
+    if (!source && !capabilities.textToVideo) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: "Bad Request",
+        code: VIDEO_SOURCE_IMAGE_REQUIRED,
+        message: `Model "${modelName}" needs a starting image. Attach an image or choose a text-to-video model.`,
+      });
     }
 
     // Determine if model supports advanced settings (Seedance models)
@@ -113,29 +168,51 @@ export class VideoService {
 
     const dimensions = this.resolveAspectRatio(params.aspectRatio);
 
-    const job = await this.videoQueue.add("generate", {
-      userId: params.userId,
-      prompt: params.prompt,
-      imageUrl: params.imageUrl,
-      model: params.model || "Wan-AI/Wan2.2-T2V-A14B",
-      provider: providerSlug,
-      providerId: provider?.id,
-      providerTier: provider?.tier || "FREE",
-      creditCost,
-      width: dimensions.width,
-      height: dimensions.height,
-      duration: supportsAdvancedSettings ? duration : undefined,
-      audioEnabled: supportsAdvancedSettings ? params.audioEnabled : undefined,
-      quality: supportsAdvancedSettings ? params.quality : undefined,
-    });
+    // Copied only once the request is valid and affordable; the job owns it.
+    const jobSource = source
+      ? await this.videoSources.materialize(params.userId, source)
+      : null;
+
+    let job;
+    try {
+      job = await this.videoQueue.add("generate", {
+        userId: params.userId,
+        prompt: jobSource
+          ? buildImageToVideoPrompt(motionPrompt)
+          : motionPrompt,
+        motionPrompt: jobSource ? motionPrompt || null : null,
+        source: jobSource ?? undefined,
+        model,
+        provider: providerSlug,
+        providerId: provider?.id,
+        providerTier: provider?.tier || "FREE",
+        creditCost,
+        width: dimensions.width,
+        height: dimensions.height,
+        duration: supportsAdvancedSettings ? duration : undefined,
+        audioEnabled: supportsAdvancedSettings
+          ? params.audioEnabled
+          : undefined,
+        quality: supportsAdvancedSettings ? params.quality : undefined,
+      });
+    } catch (error) {
+      await this.videoSources.cleanup(jobSource?.ref);
+      throw error;
+    }
 
     this.logger.info(`Video job enqueued`, {
       jobId: job.id,
       userId: params.userId,
       creditCost,
       duration,
+      mode: jobSource ? "image-to-video" : "text-to-video",
+      sourceKind: jobSource?.kind,
     });
-    return { jobId: job.id! };
+    return {
+      jobId: job.id!,
+      mode: jobSource ? "image-to-video" : "text-to-video",
+      sourceKind: jobSource?.kind ?? null,
+    };
   }
 
   async getJobStatus(

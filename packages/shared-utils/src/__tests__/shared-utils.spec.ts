@@ -172,6 +172,14 @@ describe("getFriendlyError", () => {
       "Source image error: the selected variation could not be loaded",
       /couldn't load the source image/,
     ],
+    [
+      "AI provider error: IMAGE_TO_VIDEO_UNSUPPORTED: Wan-AI/Wan2.2-T2V-A14B can't start from an image",
+      /can't start from an image/,
+    ],
+    [
+      "AI provider error: VIDEO_SOURCE_IMAGE_REQUIRED: Wan-AI/Wan2.2-I2V-A14B needs a starting image.",
+      /needs a starting image/,
+    ],
   ])("maps %j to a friendly message", (raw, expected) => {
     expect(getFriendlyError(raw)).toMatch(expected);
   });

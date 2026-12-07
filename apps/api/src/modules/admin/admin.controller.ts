@@ -416,6 +416,9 @@ export class AdminController {
       /** Image models: null = infer, true/false = override. */
       supportsImageToImage?: boolean | null;
       supportsInpainting?: boolean | null;
+      /** Video models: null = infer, true/false = override. */
+      supportsImageToVideo?: boolean | null;
+      supportsTextToVideo?: boolean | null;
     },
   ): Promise<any> {
     return this.adminService.updateModelConfig(id, config);

@@ -5,7 +5,6 @@ import {
   BadRequestException,
 } from "@nestjs/common";
 import { CreditService } from "@creator-hub/billing";
-import { StorageService } from "@creator-hub/storage";
 import { AIEngineService, ProviderRegistry } from "@creator-hub/ai-engine";
 import { prisma, resolveProviderSlug } from "@creator-hub/database";
 import { Logger } from "@creator-hub/shared-utils";
@@ -27,13 +26,14 @@ import {
 import { MarketingEventService } from "./use-cases/marketing-event.service";
 import { HoldService } from "./hold.service";
 import {
+  StorageService,
   InvalidSourceImageError,
   decodeImageDataUri,
   extensionFor,
   fetchPublicImage,
   isDataUri,
   type SourceImagePayload,
-} from "./source-image";
+} from "@creator-hub/storage";
 
 export interface EnqueuedThumbnail {
   jobId: string;

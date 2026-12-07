@@ -22,9 +22,13 @@ import { useAuthStore } from "@/store/auth.store";
 import { useCreditsStore } from "@/store/credits.store";
 import { useModelPreferencesStore } from "@/store/model-preferences.store";
 import { useI18n } from "@/i18n/i18n-provider";
-import type { ImageModelCapabilities } from "@creator-hub/shared-types";
+import type {
+  ImageModelCapabilities,
+  VideoModelCapabilities,
+} from "@creator-hub/shared-types";
 import {
   getModelCapabilities,
+  getVideoCapabilities,
   modelSupports,
   type RequiredModelCapability,
 } from "@/lib/thumbnail/model-capabilities";
@@ -80,6 +84,11 @@ export interface ModelOption {
    * Resolved on the client when an older API doesn't send it.
    */
   capabilities?: ImageModelCapabilities;
+  /**
+   * Video models: text-to-video vs. image-to-video support. Resolved on the
+   * client when an older API doesn't send it.
+   */
+  videoCapabilities?: VideoModelCapabilities;
 }
 
 export interface ProviderSelectProps {
@@ -248,6 +257,10 @@ export function ProviderSelect({
     const canEditImages =
       model.taskType === "image-generation" &&
       getModelCapabilities(model).imageToImage;
+    const video =
+      model.taskType === "video-generation"
+        ? getVideoCapabilities(model)
+        : null;
     const modelBadgeList = badges.get(model.modelId) ?? [];
 
     return (
@@ -261,7 +274,11 @@ export function ProviderSelect({
         data-incompatible={isIncompatible || undefined}
         title={
           isIncompatible
-            ? editText("modelIncompatible", { model: model.displayName })
+            ? requiredCapability === "imageToVideo"
+              ? editText("videoModelIncompatible", {
+                  model: model.displayName,
+                })
+              : editText("modelIncompatible", { model: model.displayName })
             : model.description || model.displayName
         }
         onClick={() => {
@@ -303,9 +320,29 @@ export function ProviderSelect({
                 {editText("capabilityEdit")}
               </span>
             )}
+            {video?.imageToVideo && (
+              <span
+                data-model-capability="image-to-video"
+                title={editText("capabilityImageToVideoTitle")}
+                className="rounded bg-secondary-light px-1.5 py-0.5 text-[9px] font-semibold text-secondary whitespace-nowrap"
+              >
+                {editText("capabilityImageToVideo")}
+              </span>
+            )}
+            {video?.requiresImage && (
+              <span
+                data-model-capability="image-required"
+                title={editText("capabilityImageRequiredTitle")}
+                className="rounded bg-warning/15 px-1.5 py-0.5 text-[9px] font-semibold text-warning whitespace-nowrap"
+              >
+                {editText("capabilityImageRequired")}
+              </span>
+            )}
             {isIncompatible && (
               <span className="text-[10px] text-text-dim whitespace-nowrap">
-                {editText("incompatibleOption")}
+                {requiredCapability === "imageToVideo"
+                  ? editText("incompatibleVideoOption")
+                  : editText("incompatibleOption")}
               </span>
             )}
             {modelBadgeList.map((badge) => (
@@ -386,6 +423,15 @@ export function ProviderSelect({
                   {taskTypeLabel(selectedModel.taskType)}
                 </span>
               )}
+              {selectedModel?.taskType === "video-generation" &&
+                getVideoCapabilities(selectedModel).imageToVideo && (
+                  <span
+                    title={editText("capabilityImageToVideoTitle")}
+                    className="rounded bg-secondary-light px-1.5 py-0.5 text-[9px] font-semibold text-secondary"
+                  >
+                    {editText("capabilityImageToVideo")}
+                  </span>
+                )}
               {selectedModel?.taskType === "image-generation" &&
                 getModelCapabilities(selectedModel).imageToImage && (
                   <span

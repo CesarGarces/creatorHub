@@ -57,7 +57,20 @@ export class SiliconFlowVideoProvider extends AIProviderBase {
       image_size: `${width}x${height}`,
     };
 
-    if (model.includes("I2V") && imageUrl) {
+    // Wan I2V models start from an image; the others only take text. Never
+    // drop an image silently (the user would get an unrelated video).
+    const imageToVideo = /i2v/i.test(model);
+    if (imageToVideo && !imageUrl) {
+      throw new Error(
+        `VIDEO_SOURCE_IMAGE_REQUIRED: ${model} needs a starting image.`,
+      );
+    }
+    if (!imageToVideo && imageUrl) {
+      throw new Error(
+        `IMAGE_TO_VIDEO_UNSUPPORTED: ${model} can't start from an image (image-to-video).`,
+      );
+    }
+    if (imageToVideo && imageUrl) {
       submitBody.image = imageUrl;
     }
 

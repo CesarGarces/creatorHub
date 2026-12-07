@@ -43,6 +43,19 @@ export const EXEMPT: Record<string, string> = {
 };
 
 /**
+ * Stories of whole pages: flows that span several components and stores
+ * (e.g. the thumbnail generator's edit → save → animate-in-video journey).
+ * Pages live outside STORY_ROOTS, so each page story is listed here with
+ * the page file it renders (both must exist).
+ */
+export const PAGE_STORIES: Record<string, string> = {
+  "stories/web/pages/thumbnail-generator.stories.tsx":
+    "apps/web/src/app/(authed)/tools/[id]/page.tsx",
+  "stories/web/pages/video-generator.stories.tsx":
+    "apps/web/src/app/(authed)/tools/video-generator/page.tsx",
+};
+
+/**
  * Components that existed before Storybook was introduced and still have no
  * story. This list may only shrink: new components must ship with a story,
  * and an entry must be removed here as soon as its story exists.

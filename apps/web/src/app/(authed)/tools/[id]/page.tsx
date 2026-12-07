@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
+import { Clapperboard } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -40,7 +41,14 @@ import {
 import { SourceImagePanel } from "@/components/thumbnail/source-image-panel";
 import { VariationsDrawer } from "@/components/thumbnail/variations-drawer";
 import { useThumbnailEditText } from "@/hooks/use-thumbnail-edit-text";
-import { getLineage } from "@/lib/thumbnail/variation-tree";
+import { getLineage, type Variation } from "@/lib/thumbnail/variation-tree";
+import {
+  assetAsVideoSource,
+  referenceAsVideoSource,
+  useSendToVideo,
+  variationAsVideoSource,
+} from "@/lib/video/send-to-video";
+import type { VideoSourceAttachment } from "@/lib/video/video-source";
 import {
   compatibilityGap,
   getModelCapabilities,
@@ -291,6 +299,32 @@ export default function ThumbnailGeneratorPage() {
     },
   });
   const heldCount = variations.length;
+
+  // ─── "Animate in video" (image-to-video) ─────────────────────────────────
+  // The session on hold is kept: the user can come back and save it.
+  const sendToVideo = useSendToVideo();
+  const openInVideo = (source: VideoSourceAttachment | null) => {
+    if (!source) {
+      toast.error(editText("variationMissing"));
+      return;
+    }
+    toast.success(editText("sentToVideo"));
+    sendToVideo(source);
+  };
+  const sendVariationToVideo = (variation: Variation | null) =>
+    openInVideo(variation ? variationAsVideoSource(variation) : null);
+  const sendEditSourceToVideo = () => {
+    if (!editSource) return;
+    if (editSource.kind === "variation") {
+      sendVariationToVideo(sourceVariation);
+    } else if (editSource.kind === "asset") {
+      openInVideo(
+        assetAsVideoSource({ id: editSource.assetId, url: editSource.url }),
+      );
+    } else {
+      openInVideo(referenceAsVideoSource(editSource));
+    }
+  };
 
   // The source variation left the history (cleared/pruned): stop editing it.
   useEffect(() => {
@@ -719,6 +753,7 @@ export default function ThumbnailGeneratorPage() {
             onRemove={clearEditSource}
             onEditActive={editActiveVariation}
             onSelectVariation={(id) => selectVariation(id)}
+            onSendToVideo={editSource ? sendEditSourceToVideo : undefined}
             disabled={isProcessing}
             text={editText}
           />
@@ -954,6 +989,26 @@ export default function ThumbnailGeneratorPage() {
                         </svg>
                         {t("common.actions.copyUrl")}
                       </Button>
+                      {(activeVariation || savedAsset) && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          data-testid="canvas-send-to-video"
+                          title={editText("sendToVideoTitle")}
+                          onClick={() =>
+                            activeVariation
+                              ? sendVariationToVideo(activeVariation)
+                              : savedAsset &&
+                                openInVideo(assetAsVideoSource(savedAsset))
+                          }
+                        >
+                          <Clapperboard
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          {editText("sendToVideo")}
+                        </Button>
+                      )}
                       {activeVariation &&
                         sourceVariation?.id !== activeVariation.id && (
                           <Button
@@ -1060,6 +1115,10 @@ export default function ThumbnailGeneratorPage() {
           setShowVariations(false);
         }}
         onClear={() => setConfirmClear(true)}
+        onSendToVideo={(id) => {
+          setShowVariations(false);
+          sendVariationToVideo(variations.find((v) => v.id === id) ?? null);
+        }}
         text={editText}
       />
 
@@ -1078,7 +1137,7 @@ export default function ThumbnailGeneratorPage() {
             : editText("saveConfirmDescription", { count: heldCount - 1 })
         }
         confirmLabel={editText("saveConfirm")}
-        cancelLabel={t("common.actions.cancel")}
+        cancelLabel={t("common.cancel")}
         confirmVariant="primary"
       />
 
@@ -1091,7 +1150,7 @@ export default function ThumbnailGeneratorPage() {
         title={editText("clearHistoryTitle")}
         description={editText("clearHistoryDescription")}
         confirmLabel={editText("clearHistoryConfirm")}
-        cancelLabel={t("common.actions.cancel")}
+        cancelLabel={t("common.cancel")}
         confirmVariant="danger"
       />
 

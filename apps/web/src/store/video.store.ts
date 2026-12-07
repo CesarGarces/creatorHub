@@ -1,4 +1,7 @@
 import { create } from "zustand";
+import type { VideoSourceAttachment } from "@/lib/video/video-source";
+
+export type { VideoSourceAttachment };
 
 export type VideoGenerationStatus =
   | "IDLE"
@@ -25,6 +28,7 @@ export interface BaseVideoState {
   setRevealing: (url: string, id: string) => void;
   setReady: () => void;
   setFailed: (error: string) => void;
+  /** Clears the current job/result. Source, prompt and history stay. */
   reset: () => void;
   resetForm: () => void;
   resetAll: () => void;
@@ -38,7 +42,13 @@ export interface VideoFormState {
   aiProvider: string;
   aspectRatio: string;
   model: string;
-  imageUrl: string | null;
+  /**
+   * Starting image (image-to-video): a thumbnail variation, a saved asset,
+   * an upload or a URL. Null = text-to-video.
+   */
+  source: VideoSourceAttachment | null;
+  /** The API said the attached image can't be used (gone / invalid). */
+  sourceError: string | null;
   duration: number;
   audioEnabled: boolean;
   quality: VideoQuality;
@@ -47,7 +57,10 @@ export interface VideoFormState {
   setAiProvider: (provider: string) => void;
   setAspectRatio: (ratio: string) => void;
   setModel: (model: string) => void;
-  setImageUrl: (url: string | null) => void;
+  /** Attaches a starting image (e.g. "Animate in video" from thumbnails). */
+  attachSource: (source: VideoSourceAttachment) => void;
+  clearSource: () => void;
+  setSourceError: (error: string | null) => void;
   setDuration: (duration: number) => void;
   setAudioEnabled: (enabled: boolean) => void;
   setQuality: (quality: VideoQuality) => void;
@@ -68,7 +81,8 @@ export const useVideoStore = create<VideoStore>()((set, _get) => ({
   aiProvider: "siliconflow-video",
   aspectRatio: "16:9",
   model: "Wan-AI/Wan2.2-T2V-A14B",
-  imageUrl: null,
+  source: null,
+  sourceError: null,
   duration: 4,
   audioEnabled: true,
   quality: "720p",
@@ -77,7 +91,15 @@ export const useVideoStore = create<VideoStore>()((set, _get) => ({
   setAiProvider: (aiProvider) => set({ aiProvider }),
   setAspectRatio: (aspectRatio) => set({ aspectRatio }),
   setModel: (model) => set({ model }),
-  setImageUrl: (imageUrl) => set({ imageUrl }),
+  attachSource: (source) => {
+    const busy =
+      _get().status === "GENERATING" || _get().status === "REVEALING";
+    // A running job keeps its own copy of the image: attaching a new one
+    // only affects the next generation.
+    set({ source, sourceError: null, ...(busy ? {} : { error: null }) });
+  },
+  clearSource: () => set({ source: null, sourceError: null }),
+  setSourceError: (sourceError) => set({ sourceError }),
   setDuration: (duration) => set({ duration }),
   setAudioEnabled: (audioEnabled) => set({ audioEnabled }),
   setQuality: (quality) => set({ quality }),
@@ -123,8 +145,6 @@ export const useVideoStore = create<VideoStore>()((set, _get) => ({
       error: null,
       jobId: null,
       toolId: null,
-      variations: [],
-      imageUrl: null,
     });
   },
 
@@ -134,7 +154,8 @@ export const useVideoStore = create<VideoStore>()((set, _get) => ({
       aiProvider: "siliconflow-video",
       aspectRatio: "16:9",
       model: "Wan-AI/Wan2.2-T2V-A14B",
-      imageUrl: null,
+      source: null,
+      sourceError: null,
       duration: 4,
       audioEnabled: true,
       quality: "720p",
@@ -154,7 +175,8 @@ export const useVideoStore = create<VideoStore>()((set, _get) => ({
       aiProvider: "siliconflow-video",
       aspectRatio: "16:9",
       model: "Wan-AI/Wan2.2-T2V-A14B",
-      imageUrl: null,
+      source: null,
+      sourceError: null,
       duration: 4,
       audioEnabled: true,
       quality: "720p",

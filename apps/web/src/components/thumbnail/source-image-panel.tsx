@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { Clapperboard } from "lucide-react";
 import { toast } from "sonner";
 import {
   IMAGE_EDIT_STRENGTH,
@@ -51,6 +52,8 @@ export interface SourceImagePanelProps {
   onRemove: () => void;
   onEditActive: () => void;
   onSelectVariation: (id: string) => void;
+  /** "Animate in video": use the source image as a video's starting image. */
+  onSendToVideo?: () => void;
   disabled?: boolean;
   text: ThumbnailEditText;
 }
@@ -68,6 +71,7 @@ export function SourceImagePanel({
   onRemove,
   onEditActive,
   onSelectVariation,
+  onSendToVideo,
   disabled = false,
   text,
 }: SourceImagePanelProps) {
@@ -205,6 +209,20 @@ export function SourceImagePanel({
                 })}
               </ol>
             </nav>
+          )}
+
+          {onSendToVideo && (
+            <button
+              type="button"
+              onClick={onSendToVideo}
+              disabled={disabled}
+              title={text("sendToVideoTitle")}
+              data-testid="source-send-to-video"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-text-muted transition-colors hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Clapperboard className="h-3.5 w-3.5" aria-hidden="true" />
+              {text("sendToVideo")}
+            </button>
           )}
 
           {editMode && (

@@ -881,6 +881,8 @@ export class AdminService {
         supportsVision: dto.supportsVision ?? false,
         supportsImageToImage: dto.supportsImageToImage ?? null,
         supportsInpainting: dto.supportsInpainting ?? null,
+        supportsImageToVideo: dto.supportsImageToVideo ?? null,
+        supportsTextToVideo: dto.supportsTextToVideo ?? null,
         description: dto.description?.trim() || null,
         tags: dto.tags ?? [],
         isActive: dto.isActive ?? false,
@@ -935,6 +937,8 @@ export class AdminService {
       taskType?: string;
       supportsImageToImage?: boolean | null;
       supportsInpainting?: boolean | null;
+      supportsImageToVideo?: boolean | null;
+      supportsTextToVideo?: boolean | null;
     },
   ): Promise<any> {
     const model = await prisma.modelMetadata.findUnique({ where: { id } });
@@ -946,6 +950,8 @@ export class AdminService {
     for (const field of [
       "supportsImageToImage",
       "supportsInpainting",
+      "supportsImageToVideo",
+      "supportsTextToVideo",
     ] as const) {
       const value = config[field];
       if (value !== undefined && value !== null && typeof value !== "boolean") {
@@ -970,6 +976,12 @@ export class AdminService {
         }),
         ...(config.supportsInpainting !== undefined && {
           supportsInpainting: config.supportsInpainting,
+        }),
+        ...(config.supportsImageToVideo !== undefined && {
+          supportsImageToVideo: config.supportsImageToVideo,
+        }),
+        ...(config.supportsTextToVideo !== undefined && {
+          supportsTextToVideo: config.supportsTextToVideo,
         }),
         updatedAt: new Date(),
       },

@@ -168,6 +168,11 @@ const meta = {
       description: "A step of the edit chain was clicked (branch from it).",
       table: { category: "Events" },
     },
+    onSendToVideo: {
+      description:
+        "“Animate in video”: use the source image as a video's starting image.",
+      table: { category: "Events" },
+    },
   },
   args: {
     editSource: null,
@@ -184,6 +189,7 @@ const meta = {
     onRemove: fn(),
     onEditActive: fn(),
     onSelectVariation: fn(),
+    onSendToVideo: fn(),
   },
 } satisfies Meta<typeof SourceImagePanel>;
 

@@ -66,6 +66,36 @@ const CHAT_MODEL: ModelMetadata = {
   description: "Anthropic's most capable model.",
 };
 
+const WAN_I2V: ModelMetadata = {
+  ...BASE,
+  id: "m-wan-i2v",
+  providerSlug: "siliconflow-video",
+  modelId: "Wan-AI/Wan2.2-I2V-A14B",
+  displayName: "Wan 2.2 Image-to-Video",
+  taskType: "video-generation",
+  tier: "FREE",
+  supportsVision: false,
+  imagePricePerGen: 0.5,
+  creditCost: 50,
+  description: "Generate videos from images using Wan AI",
+  tags: ["video", "i2v"],
+};
+
+const SEEDANCE_TEXT_ONLY: ModelMetadata = {
+  ...BASE,
+  id: "m-seedance",
+  providerSlug: "openrouter",
+  modelId: "bytedance/seedance-2",
+  displayName: "Seedance 2",
+  taskType: "video-generation",
+  supportsVision: true,
+  supportsImageToVideo: false, // admin disabled frame images
+  imagePricePerGen: 0.3,
+  creditCost: 12,
+  description: "Admin turned off image-to-video for this model.",
+  tags: ["video", "high-quality"],
+};
+
 /**
  * The admin API client is axios (XHR in the browser); route it through
  * `fetch` so the Storybook API mock (`parameters.api`) answers it.
@@ -90,7 +120,7 @@ const meta = {
       description: {
         component:
           "Admin → AI Models → model detail: activation, tier, task type, credit cost and margin, pricing and capabilities. " +
-          "For image models it exposes the **image-to-image / editing** and **inpainting** capabilities as Auto · Yes · No: Auto uses what the platform detects for the provider and model (shown in brackets); Yes/No override it (`ModelMetadata.supportsImageToImage` / `supportsInpainting`, `null` = Auto). " +
+          "For image models it exposes the **image-to-image / editing** and **inpainting** capabilities, and for video models **image-to-video** and **text-to-video**, as Auto · Yes · No: Auto uses what the platform detects for the provider and model (shown in brackets); Yes/No override it (`ModelMetadata.supportsImageToImage` / `supportsInpainting` / `supportsImageToVideo` / `supportsTextToVideo`, `null` = Auto). " +
           "The web model picker and the thumbnail generator read the effective value.",
       },
       story: { inline: false, iframeHeight: 900 },
@@ -143,6 +173,31 @@ export const SaveOverride: Story = {
     await userEvent.selectOptions(select, "no");
     await userEvent.click(screen.getByRole("button", { name: /save/i }));
     await waitFor(() => expect(args.onSaved).toHaveBeenCalled());
+  },
+};
+
+/**
+ * A video model: image-to-video / text-to-video detected automatically
+ * (Wan I2V only starts from an image).
+ */
+export const VideoModelAutoDetected: Story = {
+  args: { modelId: WAN_I2V.id },
+  parameters: { api: { "/admin/models/m-wan-i2v": WAN_I2V } },
+  play: async () => {
+    const i2v = await screen.findByLabelText(/image-to-video/i);
+    await expect(i2v).toHaveValue("auto");
+    await expect(screen.getByLabelText(/text-to-video/i)).toHaveValue("auto");
+  },
+};
+
+/** An admin override: image-to-video turned off for Seedance. */
+export const VideoModelOverridden: Story = {
+  args: { modelId: SEEDANCE_TEXT_ONLY.id },
+  parameters: { api: { "/admin/models/m-seedance": SEEDANCE_TEXT_ONLY } },
+  play: async () => {
+    await expect(await screen.findByLabelText(/image-to-video/i)).toHaveValue(
+      "no",
+    );
   },
 };
 

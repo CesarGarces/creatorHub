@@ -61,6 +61,7 @@ import { toast } from "sonner";
 import api from "@/lib/api";
 import ThumbnailGeneratorPage from "@/app/(authed)/tools/[id]/page";
 import { useGenerationStore } from "@/store/generation.store";
+import { useVideoStore } from "@/store/video.store";
 import { useCreditsStore } from "@/store/credits.store";
 import { useAuthStore } from "@/store/auth.store";
 import { useModelPreferencesStore } from "@/store/model-preferences.store";
@@ -195,7 +196,9 @@ describe("Thumbnail generator: iterative image-to-image editing", () => {
 
     // Pick variation #1 in the drawer.
     const drawer = openDrawer();
-    fireEvent.click(within(drawer).getByRole("button", { name: /#1$/ }));
+    fireEvent.click(
+      within(drawer).getByRole("button", { name: /^Variation #1$/ }),
+    );
 
     expect(store().activeVariationId).toBe("img-1");
     expect(store().editSource).toEqual({
@@ -237,7 +240,7 @@ describe("Thumbnail generator: iterative image-to-image editing", () => {
     // The drawer shows the tree: #4 under #3 under #1.
     const tree = openDrawer();
     const labels = within(tree)
-      .getAllByRole("button", { name: /#\d+$/ })
+      .getAllByRole("button", { name: /^Variation #\d+$/ })
       .map((b) => b.getAttribute("aria-label")!.match(/#(\d+)$/)![1]);
     expect(labels).toEqual(["2", "1", "3", "4"]);
     expect(within(tree).getByText(/#3/, { selector: "p" })).toBeTruthy();
@@ -515,5 +518,81 @@ describe("Thumbnail generator: temporary hold and leave guard", () => {
         "/tools/thumbnail-generator/workflows/wf-previous-1",
       ),
     );
+  });
+});
+
+describe("Thumbnail generator: animate in video (image-to-video)", () => {
+  beforeEach(() => {
+    useVideoStore.setState(useVideoStore.getInitialState(), true);
+  });
+
+  it("sends the canvas variation to the video generator, keeping the hold", async () => {
+    renderWithProviders(<ThumbnailGeneratorPage />);
+    await waitFor(() => expect(store().aiProvider).toBe(TURBO.modelId));
+    await generate("a cat", "img-1");
+    await generate("a dog", "img-2");
+
+    fireEvent.click(screen.getByTestId("canvas-send-to-video"));
+
+    expect(useVideoStore.getState().source).toEqual({
+      kind: "variation",
+      heldImageId: "img-2",
+      previewUrl: "https://cdn.test/img-2.png",
+      variationNumber: 2,
+      origin: "thumbnail-generator",
+    });
+    expect(router.push).toHaveBeenCalledWith("/tools/video-generator");
+    expect(toast.success).toHaveBeenCalledWith(
+      expect.stringMatching(/sent to the video generator/i),
+    );
+    // Not a "leave and discard": the session on hold stays.
+    expect(apiMock.delete).not.toHaveBeenCalled();
+    expect(store().variations).toHaveLength(2);
+    expect(screen.queryByRole("dialog", { name: /haven't saved/ })).toBeNull();
+  });
+
+  it("sends any variation from the Variaciones panel", async () => {
+    renderWithProviders(<ThumbnailGeneratorPage />);
+    await waitFor(() => expect(store().aiProvider).toBe(TURBO.modelId));
+    await generate("a cat", "img-1");
+    await generate("a dog", "img-2");
+
+    const drawer = openDrawer();
+    fireEvent.click(
+      within(drawer).getByRole("button", { name: /Animate in video · #1$/ }),
+    );
+    expect(useVideoStore.getState().source).toMatchObject({
+      kind: "variation",
+      heldImageId: "img-1",
+      variationNumber: 1,
+    });
+    expect(router.push).toHaveBeenCalledWith("/tools/video-generator");
+  });
+
+  it("sends a saved asset after 'Save asset'", async () => {
+    renderWithProviders(<ThumbnailGeneratorPage />);
+    await waitFor(() => expect(store().aiProvider).toBe(TURBO.modelId));
+    await generate("a cat", "img-1");
+    fireEvent.click(screen.getByTestId("save-asset"));
+    await waitFor(() => expect(store().savedAsset?.id).toBe("asset-of-img-1"));
+
+    fireEvent.click(screen.getByTestId("canvas-send-to-video"));
+    expect(useVideoStore.getState().source).toMatchObject({
+      kind: "asset",
+      assetId: "asset-of-img-1",
+    });
+  });
+
+  it("sends the reference image from the source panel", async () => {
+    renderWithProviders(<ThumbnailGeneratorPage />);
+    await waitFor(() => expect(store().aiProvider).toBe(TURBO.modelId));
+    act(() => store().setReferenceImage("https://example.com/face.png", "url"));
+
+    fireEvent.click(await screen.findByTestId("source-send-to-video"));
+    expect(useVideoStore.getState().source).toMatchObject({
+      kind: "url",
+      url: "https://example.com/face.png",
+    });
+    expect(router.push).toHaveBeenCalledWith("/tools/video-generator");
   });
 });

@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import { JwtAuthGuard, CurrentUser } from "@creator-hub/auth";
 import { VideoService } from "./video.service";
+import { legacyImageUrlSource, parseVideoSource } from "./video-source.service";
 
 @Controller("tools/video-generator")
 @UseGuards(JwtAuthGuard)
@@ -22,7 +23,14 @@ export class VideoController {
     @CurrentUser("id") userId: string,
     @Body()
     dto: {
-      prompt: string;
+      /** Scene prompt, or optional motion prompt when a source is given. */
+      prompt?: string;
+      /**
+       * Starting image (image-to-video): a thumbnail variation on hold, a
+       * saved asset, an upload (data URI) or a public https URL.
+       */
+      source?: unknown;
+      /** @deprecated older clients: data URI or URL of the image. */
       imageUrl?: string;
       model?: string;
       provider?: string;
@@ -31,15 +39,20 @@ export class VideoController {
       audioEnabled?: boolean;
       quality?: string;
     },
-  ): Promise<{ success: boolean; data: { jobId: string } }> {
-    if (!dto.prompt?.trim()) {
-      throw new BadRequestException("Prompt is required");
+  ): Promise<{
+    success: boolean;
+    data: { jobId: string; mode: string; sourceKind: string | null };
+  }> {
+    if (dto.prompt !== undefined && typeof dto.prompt !== "string") {
+      throw new BadRequestException("Prompt must be text");
     }
+    const source =
+      parseVideoSource(dto.source) ?? legacyImageUrlSource(dto.imageUrl);
     try {
       const result = await this.videoService.generate({
         userId,
         prompt: dto.prompt,
-        imageUrl: dto.imageUrl,
+        source,
         model: dto.model,
         provider: dto.provider,
         aspectRatio: dto.aspectRatio,

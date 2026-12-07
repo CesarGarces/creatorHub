@@ -1,10 +1,15 @@
 import {
   resolveImageModelCapabilities,
+  resolveVideoModelCapabilities,
   type ImageModelCapabilities,
+  type VideoModelCapabilities,
 } from "@creator-hub/shared-types";
 
-/** Capability a tool can require from the models it lists. */
-export type RequiredModelCapability = "imageToImage";
+/**
+ * Capability a tool can require from the models it lists: editing a source
+ * image, or starting a video from an image.
+ */
+export type RequiredModelCapability = "imageToImage" | "imageToVideo";
 
 /** The model fields needed to work out what it can do. */
 export interface CapabilityModel {
@@ -16,6 +21,8 @@ export interface CapabilityModel {
   tags?: string[];
   /** Sent by the API; resolved locally when talking to an older API. */
   capabilities?: ImageModelCapabilities;
+  /** Video models (sent by the API; resolved locally otherwise). */
+  videoCapabilities?: VideoModelCapabilities;
 }
 
 export function getModelCapabilities(
@@ -24,11 +31,19 @@ export function getModelCapabilities(
   return model.capabilities ?? resolveImageModelCapabilities(model);
 }
 
+export function getVideoCapabilities(
+  model: CapabilityModel,
+): VideoModelCapabilities {
+  return model.videoCapabilities ?? resolveVideoModelCapabilities(model);
+}
+
 export function modelSupports(
   model: CapabilityModel,
   capability: RequiredModelCapability,
 ): boolean {
-  return getModelCapabilities(model)[capability];
+  return capability === "imageToVideo"
+    ? getVideoCapabilities(model).imageToVideo
+    : getModelCapabilities(model)[capability];
 }
 
 /** Pro models can't be used on the free plan (mirrors ProviderSelect). */

@@ -125,6 +125,9 @@ export interface ModelMetadata {
   /** Image models: null = auto-detected, true/false = admin override. */
   supportsImageToImage?: boolean | null;
   supportsInpainting?: boolean | null;
+  /** Video models: null = auto-detected, true/false = admin override. */
+  supportsImageToVideo?: boolean | null;
+  supportsTextToVideo?: boolean | null;
   promptPricePer1k: number | null;
   completionPricePer1k: number | null;
   imagePricePerGen: number | null;

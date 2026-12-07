@@ -43,6 +43,12 @@ fails with the exact file to create otherwise. Each story file sets `title`,
 least one story; app components use `withWebApp` / `withAdminApp` from
 `.storybook/decorators` and never reach a backend (`parameters.api` mocks it).
 
+**Page stories** (`stories/web/pages/`) render a whole page to cover flows that
+span several components and stores — e.g. the thumbnail generator's edit →
+save asset → animate-in-video journey. Pages aren't in the mirrored roots, so
+each page story is listed in `PAGE_STORIES` (`story-coverage.config.ts`) with
+the page it renders.
+
 ```sh
 pnpm storybook                                # dev server, http://localhost:6006
 pnpm build-storybook                          # static site in apps/storybook/storybook-static

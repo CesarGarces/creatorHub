@@ -3,7 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { EXEMPT, PENDING_STORIES, STORY_ROOTS } from "../story-coverage.config";
+import {
+  EXEMPT,
+  PAGE_STORIES,
+  PENDING_STORIES,
+  STORY_ROOTS,
+} from "../story-coverage.config";
 
 /**
  * "Every component has a story" — fails when a component is added (or moved)
@@ -106,10 +111,22 @@ describe("story coverage", () => {
     }
   });
 
-  it("every story file belongs to a component", () => {
+  it("every story file belongs to a component (or is a listed page story)", () => {
     const expected = new Set(components.map((c) => c.story));
-    const orphans = storyFiles.filter((story) => !expected.has(story));
+    const orphans = storyFiles.filter(
+      (story) => !expected.has(story) && !(story in PAGE_STORIES),
+    );
     expectNone(orphans, "Stories must mirror a component file path");
+  });
+
+  it("page stories exist and render existing pages", () => {
+    const broken = Object.entries(PAGE_STORIES)
+      .filter(
+        ([story, page]) =>
+          !hasStory(story) || !fs.existsSync(path.join(repoRoot, page)),
+      )
+      .map(([story, page]) => `${story} → ${page}`);
+    expectNone(broken, "PAGE_STORIES entries must point at existing files");
   });
 });
 

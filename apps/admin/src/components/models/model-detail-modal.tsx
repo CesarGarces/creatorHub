@@ -15,7 +15,10 @@ import {
   Input,
   Switch,
 } from "@creator-hub/ui";
-import { resolveImageModelCapabilities } from "@creator-hub/shared-types";
+import {
+  resolveImageModelCapabilities,
+  resolveVideoModelCapabilities,
+} from "@creator-hub/shared-types";
 import type { ModelMetadata } from "@/types";
 import { useI18n } from "@/i18n/i18n-provider";
 import { MODEL_TASK_TYPES } from "@/lib/model-form";
@@ -70,6 +73,8 @@ export function ModelDetailModal({
   const [taskType, setTaskType] = useState("text-generation");
   const [imageToImage, setImageToImage] = useState<CapabilityOverride>("auto");
   const [inpainting, setInpainting] = useState<CapabilityOverride>("auto");
+  const [imageToVideo, setImageToVideo] = useState<CapabilityOverride>("auto");
+  const [textToVideo, setTextToVideo] = useState<CapabilityOverride>("auto");
 
   useEffect(() => {
     if (!open || !modelId) {
@@ -89,6 +94,8 @@ export function ModelDetailModal({
         setTaskType(res.data.taskType);
         setImageToImage(toOverride(res.data.supportsImageToImage));
         setInpainting(toOverride(res.data.supportsInpainting));
+        setImageToVideo(toOverride(res.data.supportsImageToVideo));
+        setTextToVideo(toOverride(res.data.supportsTextToVideo));
       })
       .catch(() => {
         toast.error(t("models.detail.loadFailed"));
@@ -110,6 +117,10 @@ export function ModelDetailModal({
         ...(taskType === "image-generation" && {
           supportsImageToImage: fromOverride(imageToImage),
           supportsInpainting: fromOverride(inpainting),
+        }),
+        ...(taskType === "video-generation" && {
+          supportsImageToVideo: fromOverride(imageToVideo),
+          supportsTextToVideo: fromOverride(textToVideo),
         }),
       });
       toast.success(t("models.detail.updated"));
@@ -141,10 +152,73 @@ export function ModelDetailModal({
         supportsInpainting: fromOverride(inpainting),
       })
     : null;
+  const detectedVideo = model
+    ? resolveVideoModelCapabilities({
+        ...model,
+        taskType,
+        supportsImageToVideo: null,
+        supportsTextToVideo: null,
+      })
+    : null;
+  const effectiveVideo = model
+    ? resolveVideoModelCapabilities({
+        ...model,
+        taskType,
+        supportsImageToVideo: fromOverride(imageToVideo),
+        supportsTextToVideo: fromOverride(textToVideo),
+      })
+    : null;
   const yesNo = (value: boolean) =>
     value
       ? tOptional("models.detail.capabilityYes", "Yes")
       : tOptional("models.detail.capabilityNo", "No");
+
+  // Capability overrides shown for this task type (Auto · Yes · No).
+  const capabilityRows =
+    taskType === "image-generation" && detected
+      ? [
+          {
+            id: "imageToImage",
+            label: tOptional(
+              "models.detail.imageToImage",
+              "Image-to-image / editing",
+            ),
+            value: imageToImage,
+            set: setImageToImage,
+            auto: detected.imageToImage,
+          },
+          {
+            id: "inpainting",
+            label: tOptional("models.detail.inpainting", "Inpainting (masks)"),
+            value: inpainting,
+            set: setInpainting,
+            auto: detected.inpainting,
+          },
+        ]
+      : taskType === "video-generation" && detectedVideo
+        ? [
+            {
+              id: "imageToVideo",
+              label: tOptional(
+                "models.detail.imageToVideo",
+                "Image-to-video (starting image)",
+              ),
+              value: imageToVideo,
+              set: setImageToVideo,
+              auto: detectedVideo.imageToVideo,
+            },
+            {
+              id: "textToVideo",
+              label: tOptional(
+                "models.detail.textToVideo",
+                "Text-to-video (prompt only)",
+              ),
+              value: textToVideo,
+              set: setTextToVideo,
+              auto: detectedVideo.textToVideo,
+            },
+          ]
+        : [];
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -247,38 +321,20 @@ export function ModelDetailModal({
                 </select>
               </div>
 
-              {taskType === "image-generation" && detected && (
+              {capabilityRows.length > 0 && (
                 <div className="space-y-3 rounded-md border border-border bg-surface p-3">
                   <p className="text-xs text-text-muted">
-                    {tOptional(
-                      "models.detail.imageCapabilitiesHint",
-                      "Image-to-image lets users edit a variation or a reference image with this model. Auto uses what the platform detects for this provider and model.",
-                    )}
+                    {taskType === "video-generation"
+                      ? tOptional(
+                          "models.detail.videoCapabilitiesHint",
+                          "Image-to-video lets users animate a variation or an image with this model. Auto uses what the platform detects for this provider and model.",
+                        )
+                      : tOptional(
+                          "models.detail.imageCapabilitiesHint",
+                          "Image-to-image lets users edit a variation or a reference image with this model. Auto uses what the platform detects for this provider and model.",
+                        )}
                   </p>
-                  {(
-                    [
-                      {
-                        id: "imageToImage",
-                        label: tOptional(
-                          "models.detail.imageToImage",
-                          "Image-to-image / editing",
-                        ),
-                        value: imageToImage,
-                        set: setImageToImage,
-                        auto: detected.imageToImage,
-                      },
-                      {
-                        id: "inpainting",
-                        label: tOptional(
-                          "models.detail.inpainting",
-                          "Inpainting (masks)",
-                        ),
-                        value: inpainting,
-                        set: setInpainting,
-                        auto: detected.inpainting,
-                      },
-                    ] as const
-                  ).map((cap) => (
+                  {capabilityRows.map((cap) => (
                     <div key={cap.id} className="space-y-1.5">
                       <label
                         htmlFor={`model-cap-${cap.id}`}
@@ -427,6 +483,26 @@ export function ModelDetailModal({
                     {tOptional("models.detail.imageToImageShort", "Img2img")}
                   </span>
                 </div>
+              )}
+              {taskType === "video-generation" && effectiveVideo && (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`h-2 w-2 rounded-full ${effectiveVideo.textToVideo ? "bg-emerald-500" : "bg-gray-300"}`}
+                    />
+                    <span className="text-text-muted">
+                      {tOptional("models.detail.textToVideoShort", "T2V")}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`h-2 w-2 rounded-full ${effectiveVideo.imageToVideo ? "bg-emerald-500" : "bg-gray-300"}`}
+                    />
+                    <span className="text-text-muted">
+                      {tOptional("models.detail.imageToVideoShort", "I2V")}
+                    </span>
+                  </div>
+                </>
               )}
             </div>
           </div>

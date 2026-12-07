@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { Clapperboard } from "lucide-react";
 import { useI18n } from "@/i18n/i18n-provider";
 import type { ThumbnailEditText } from "@/hooks/use-thumbnail-edit-text";
 import {
@@ -23,6 +24,8 @@ export interface VariationsDrawerProps {
   disabled?: boolean;
   onSelect: (id: string) => void;
   onClear: () => void;
+  /** "Animate in video": use this variation as a video's starting image. */
+  onSendToVideo?: (id: string) => void;
   text: ThumbnailEditText;
 }
 
@@ -35,6 +38,7 @@ export function VariationsDrawer({
   disabled = false,
   onSelect,
   onClear,
+  onSendToVideo,
   text,
 }: VariationsDrawerProps) {
   const { t } = useI18n();
@@ -120,7 +124,7 @@ export function VariationsDrawer({
                     <li
                       key={v.id}
                       style={{ paddingLeft: indent * 14 }}
-                      className={depth > 0 ? "relative" : undefined}
+                      className="group/variation relative"
                     >
                       {depth > 0 && (
                         <span
@@ -196,6 +200,23 @@ export function VariationsDrawer({
                           </p>
                         </div>
                       </button>
+                      {onSendToVideo && (
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => onSendToVideo(v.id)}
+                          title={text("sendToVideoTitle")}
+                          aria-label={`${text("sendToVideo")} · #${v.number}`}
+                          data-testid="variation-send-to-video"
+                          className="absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-black/75 px-2 py-1 text-[10px] font-semibold text-white opacity-90 transition-opacity hover:bg-black/90 focus-visible:opacity-100 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:opacity-100"
+                        >
+                          <Clapperboard
+                            className="h-3 w-3"
+                            aria-hidden="true"
+                          />
+                          {text("sendToVideo")}
+                        </button>
+                      )}
                     </li>
                   );
                 })}

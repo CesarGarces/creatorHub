@@ -3,7 +3,7 @@ import { Job } from "bullmq";
 import { Inject } from "@nestjs/common";
 import { AIEngineService, loadImageInput } from "@creator-hub/ai-engine";
 import { CreditService } from "@creator-hub/billing";
-import { StorageService } from "@creator-hub/storage";
+import { StorageService, splitStoragePath } from "@creator-hub/storage";
 import { prisma } from "@creator-hub/database";
 import { Logger } from "@creator-hub/shared-utils";
 import { getFriendlyError } from "@creator-hub/shared-utils";
@@ -18,7 +18,6 @@ import type {
   ThumbnailCompletedEvent,
   ThumbnailFailedEvent,
 } from "@creator-hub/shared-types";
-import { splitStoragePath } from "./source-image";
 import { HoldService, THUMBNAIL_TOOL_ID } from "./hold.service";
 
 export interface ThumbnailJobData {

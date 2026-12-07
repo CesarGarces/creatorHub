@@ -138,6 +138,11 @@ describe("AIService", () => {
           strength: false,
           editMode: null,
         },
+        videoCapabilities: {
+          textToVideo: false,
+          imageToVideo: false,
+          requiresImage: false,
+        },
       });
       // Internal pricing data must not leak to the client.
       expect(model).not.toHaveProperty("profitMargin");
@@ -201,6 +206,65 @@ describe("AIService", () => {
         editMode: null,
       });
       expect(override!.capabilities.imageToImage).toBe(false);
+    });
+
+    it("exposes image-to-video vs text-to-video for video models", async () => {
+      const base = {
+        taskType: "video-generation",
+        tier: "FREE",
+        creditCost: 50,
+        isActive: true,
+        supportsStreaming: false,
+        supportsVision: false,
+        description: null,
+        tags: ["video"],
+        supportsImageToVideo: null,
+        supportsTextToVideo: null,
+      };
+      prismaMock.modelMetadata.findMany.mockResolvedValue([
+        {
+          ...base,
+          id: "t2v",
+          providerSlug: "siliconflow-video",
+          modelId: "Wan-AI/Wan2.2-T2V-A14B",
+          displayName: "Wan T2V",
+        },
+        {
+          ...base,
+          id: "i2v",
+          providerSlug: "siliconflow-video",
+          modelId: "Wan-AI/Wan2.2-I2V-A14B",
+          displayName: "Wan I2V",
+        },
+        {
+          ...base,
+          id: "both",
+          providerSlug: "openrouter",
+          modelId: "bytedance/seedance-2",
+          displayName: "Seedance 2",
+          supportsVision: true, // accepts frame images
+        },
+      ]);
+
+      const [t2v, i2v, both] =
+        await service.getActiveModels("video-generation");
+      expect(t2v!.videoCapabilities).toEqual({
+        textToVideo: true,
+        imageToVideo: false,
+        requiresImage: false,
+      });
+      expect(i2v!.videoCapabilities).toEqual({
+        textToVideo: false,
+        imageToVideo: true,
+        requiresImage: true,
+      });
+      expect(both!.videoCapabilities).toEqual({
+        textToVideo: true,
+        imageToVideo: true,
+        requiresImage: false,
+      });
+      // Video models aren't image editors.
+      expect(both!.capabilities.imageToImage).toBe(false);
     });
   });
 });

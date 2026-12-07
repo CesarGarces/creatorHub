@@ -16,7 +16,11 @@ const fetchPublicImage = vi.hoisted(() => vi.fn());
 
 vi.mock("@creator-hub/database", () => ({ prisma, resolveProviderSlug }));
 vi.mock("@creator-hub/billing", () => ({ CreditService: class {} }));
-vi.mock("@creator-hub/storage", () => ({ StorageService: class {} }));
+vi.mock("@creator-hub/storage", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  StorageService: class {},
+  fetchPublicImage,
+}));
 vi.mock("@creator-hub/ai-engine", () => ({
   AIEngineService: class {},
   ProviderRegistry: class {},
@@ -27,11 +31,6 @@ vi.mock("@nestjs/bullmq", () => ({
 vi.mock("../use-cases/marketing-event.service", () => ({
   MarketingEventService: class {},
 }));
-vi.mock("../source-image", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  fetchPublicImage,
-}));
-
 import { ThumbnailService } from "../thumbnail.service";
 import { HOLD_MAX_PER_WORKFLOW } from "@creator-hub/shared-types";
 

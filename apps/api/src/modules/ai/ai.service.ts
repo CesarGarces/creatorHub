@@ -2,7 +2,9 @@ import { Injectable } from "@nestjs/common";
 import { prisma } from "@creator-hub/database";
 import {
   resolveImageModelCapabilities,
+  resolveVideoModelCapabilities,
   type ImageModelCapabilities,
+  type VideoModelCapabilities,
 } from "@creator-hub/shared-types";
 
 export interface ModelResponse {
@@ -23,6 +25,11 @@ export interface ModelResponse {
    * Non-image models report every capability as false.
    */
   capabilities: ImageModelCapabilities;
+  /**
+   * What a video model can do (text-to-video vs. image-to-video). Non-video
+   * models report every capability as false.
+   */
+  videoCapabilities: VideoModelCapabilities;
 }
 
 export interface ProviderResponse {
@@ -103,6 +110,7 @@ export class AIService {
       description: m.description,
       tags: m.tags,
       capabilities: resolveImageModelCapabilities(m),
+      videoCapabilities: resolveVideoModelCapabilities(m),
     }));
   }
 }

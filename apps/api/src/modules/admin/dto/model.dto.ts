@@ -97,6 +97,16 @@ export class CreateModelDto {
   @IsBoolean()
   supportsInpainting?: boolean | null;
 
+  /** Video models: starts from an image (image-to-video). Omit/null = auto. */
+  @IsOptional()
+  @IsBoolean()
+  supportsImageToVideo?: boolean | null;
+
+  /** Video models: generates from text alone. Omit/null = auto. */
+  @IsOptional()
+  @IsBoolean()
+  supportsTextToVideo?: boolean | null;
+
   @IsOptional()
   @IsString()
   @MaxLength(500)

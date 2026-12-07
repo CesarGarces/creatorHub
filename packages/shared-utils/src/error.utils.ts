@@ -1,6 +1,16 @@
 const FRIENDLY_PATTERNS: Array<{ patterns: string[]; message: string }> = [
-  // Image-to-image: checked first so provider noise in the raw error (e.g.
-  // "limit") can't shadow the actionable message.
+  // Image-to-image / image-to-video: checked first so provider noise in the
+  // raw error (e.g. "limit") can't shadow the actionable message.
+  {
+    patterns: ["image_to_video_unsupported", "can't start from an image"],
+    message:
+      "This video model can't start from an image. Pick a model that supports image-to-video, or remove the image. Your credits are safe.",
+  },
+  {
+    patterns: ["video_source_image_required", "needs a starting image"],
+    message:
+      "This video model needs a starting image. Attach one, or pick a text-to-video model. Your credits are safe.",
+  },
   {
     patterns: ["image_to_image_unsupported", "does not support image-to-image"],
     message:

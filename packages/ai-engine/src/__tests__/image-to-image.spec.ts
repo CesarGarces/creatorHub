@@ -55,6 +55,7 @@ import { StabilityAIProvider } from "../providers/stability-ai.provider";
 import { GeminiProvider } from "../providers/gemini.provider";
 import { OpenAIImageProvider } from "../providers/openai.provider";
 import { MockImageProvider } from "../providers/mock-image.provider";
+import { SiliconFlowVideoProvider } from "../providers/siliconflow-video.provider";
 import { OpenRouterGateway } from "../gateways/openrouter.gateway";
 import { AIEngineService } from "../ai-engine.service";
 import { ProviderRegistry } from "../providers/provider-registry";
@@ -425,5 +426,33 @@ describe("AIEngineService image-to-image", () => {
     expect(generateImage).toHaveBeenCalledWith(
       expect.objectContaining({ imageUrl: SOURCE, strength: 0.3 }),
     );
+  });
+});
+
+describe("SiliconFlowVideoProvider image-to-video guards", () => {
+  const provider = new SiliconFlowVideoProvider();
+
+  it("refuses an image for text-to-video models instead of dropping it", async () => {
+    await expect(
+      provider.generateVideo({
+        taskType: "video-generation",
+        prompt: "waves",
+        model: "Wan-AI/Wan2.2-T2V-A14B" as never,
+        parameters: { imageUrl: SOURCE },
+      } as never),
+    ).rejects.toThrow(/IMAGE_TO_VIDEO_UNSUPPORTED/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("requires an image for image-to-video models", async () => {
+    await expect(
+      provider.generateVideo({
+        taskType: "video-generation",
+        prompt: "waves",
+        model: "Wan-AI/Wan2.2-I2V-A14B" as never,
+        parameters: {},
+      } as never),
+    ).rejects.toThrow(/VIDEO_SOURCE_IMAGE_REQUIRED/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

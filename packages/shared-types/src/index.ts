@@ -16,3 +16,4 @@ export * from "./assistant-action.types";
 export * from "./support.types";
 export * from "./image-capabilities.types";
 export * from "./image-hold.types";
+export * from "./video-capabilities.types";

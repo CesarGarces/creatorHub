@@ -411,6 +411,12 @@ model ModelMetadata {
   supportsImageToImage Boolean?
   /// Image models: supports masked inpainting. null = not declared.
   supportsInpainting   Boolean?
+  /// Video models: accepts a source image as the starting frame
+  /// (image-to-video). null = inferred (see resolveVideoModelCapabilities).
+  supportsImageToVideo Boolean?
+  /// Video models: generates from a text prompt alone. null = inferred
+  /// (false for image-to-video-only models such as Wan2.2-I2V).
+  supportsTextToVideo  Boolean?
 
   // Pricing (from provider API, USD)
   promptPricePer1k      Float?

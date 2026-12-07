@@ -50,7 +50,6 @@ import { DashboardLayoutModule } from "./modules/dashboard-layout/dashboard-layo
 import { ModelPreferencesModule } from "./modules/model-preferences/model-preferences.module";
 import { AssetEngagementModule } from "./modules/asset-engagement/asset-engagement.module";
 import { SupportModule } from "./modules/support/support.module";
-import { LiveModule } from "./modules/live/live.module";
 
 // Import tools (registers them via registerTool)
 import "@creator-hub/thumbnail-generator";
@@ -161,9 +160,6 @@ const throttlerStorage = process.env.REDIS_URL
 
     // Support chat: users ↔ admins (queue in the admin panel)
     SupportModule,
-
-    // Live games (Games → Roulette): REST + `/live` namespace (§14j)
-    LiveModule,
 
     // Dashboard widgets: order + visibility per user
     DashboardLayoutModule,
