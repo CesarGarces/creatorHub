@@ -9,7 +9,7 @@ import { useCreditsStore } from "@/store/credits.store";
 import { useToolQueryParams } from "@/hooks/use-tool-query-params";
 import { cn } from "@creator-hub/ui";
 import { useSocialResearchStore } from "@/store/social-research.store";
-import { sanitizeHtml } from "@/lib/sanitize";
+import { Markdown } from "@/components/markdown";
 import {
   ModelSettingsPanel,
   DEFAULT_MODEL_SETTINGS,
@@ -27,13 +27,14 @@ const SUGGESTION_KEYS: TranslationKey[] = [
   "xResearch.suggestions.startups",
 ];
 
-/** Escapes text inserted into the HTML string below. */
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+/** Renders the model reply, localizing the "View on X" link label. */
+function ResearchReply({ content }: { content: string }) {
+  const { t } = useI18n();
+  const localized = content.replace(
+    /\[View on X →\]\((.*?)\)/g,
+    (_match, url: string) => `[${t("xResearch.viewOnX")}](${url})`,
+  );
+  return <Markdown content={localized} />;
 }
 
 export default function XSearchTrendsPage() {
@@ -395,20 +396,11 @@ export default function XSearchTrendsPage() {
                       : "bg-primary text-primary-foreground ml-auto",
                   )}
                 >
-                  <div
-                    className="whitespace-pre-wrap"
-                    dangerouslySetInnerHTML={{
-                      __html: sanitizeHtml(
-                        msg.content
-                          .replace(
-                            /\[View on X →\]\((.*?)\)/g,
-                            `<a href="$1" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">${escapeHtml(t("xResearch.viewOnX"))}</a>`,
-                          )
-                          .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-                          .replace(/\n/g, "<br/>"),
-                      ),
-                    }}
-                  />
+                  {msg.role === "assistant" ? (
+                    <ResearchReply content={msg.content} />
+                  ) : (
+                    <div className="whitespace-pre-wrap">{msg.content}</div>
+                  )}
 
                   {msg.role === "assistant" &&
                     msg.resultData?.tweets &&

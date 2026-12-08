@@ -12,6 +12,7 @@ import { ChatLauncher } from "@/components/chat/chat-launcher";
 import { ProviderSelect } from "@/components/provider-select";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { VoiceButton, useVoiceButton } from "@/components/voice-button";
+import { Markdown } from "@/components/markdown";
 import { useI18n } from "@/i18n/i18n-provider";
 import type { TranslationKey } from "@/i18n/translate";
 
@@ -682,9 +683,7 @@ function MessageBubble({
         {parsed?.action ? (
           <>
             {parsed.textBefore && (
-              <div className="whitespace-pre-wrap text-[13px] leading-relaxed">
-                {parsed.textBefore}
-              </div>
+              <Markdown content={parsed.textBefore} className="text-[13px]" />
             )}
             {parsed.action.type === "route_to_tool" ? (
               <ToolActionCard
@@ -703,28 +702,31 @@ function MessageBubble({
               />
             )}
             {parsed.textAfter && (
-              <div className="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed">
-                {parsed.textAfter}
-              </div>
+              <Markdown
+                content={parsed.textAfter}
+                className="mt-2 text-[13px]"
+              />
             )}
           </>
-        ) : (
-          <div className="whitespace-pre-wrap text-[13px] leading-relaxed">
-            {message.content ||
-              (isStreaming &&
-              message.role === "assistant" &&
-              message.id.startsWith("assistant-") ? (
-                <span className="inline-flex items-center gap-1 text-text-dim">
-                  <span className="inline-block h-1 w-1 animate-pulse rounded-full bg-primary" />
-                  {t("chat.making")}
-                </span>
-              ) : null)}
+        ) : message.role === "assistant" ? (
+          <>
+            {message.content ? (
+              <Markdown content={message.content} className="text-[13px]" />
+            ) : isStreaming && message.id.startsWith("assistant-") ? (
+              <span className="inline-flex items-center gap-1 text-text-dim">
+                <span className="inline-block h-1 w-1 animate-pulse rounded-full bg-primary" />
+                {t("chat.making")}
+              </span>
+            ) : null}
             {isStreaming &&
-              message.role === "assistant" &&
               message.id.startsWith("assistant-") &&
               message.content && (
                 <span className="ml-0.5 inline-block h-3.5 w-px animate-pulse bg-text/50" />
               )}
+          </>
+        ) : (
+          <div className="whitespace-pre-wrap text-[13px] leading-relaxed">
+            {message.content}
           </div>
         )}
       </div>

@@ -10,6 +10,7 @@ import {
   type ModelSettings,
 } from "@/components/chat/model-settings-panel";
 import { VoiceButton, useVoiceButton } from "@/components/voice-button";
+import { Markdown } from "@/components/markdown";
 import {
   useScriptWriterStore,
   type ScriptMessage,
@@ -721,7 +722,7 @@ function ScriptContent({
 
   return (
     <div>
-      <div className="whitespace-pre-wrap text-sm">{message.content}</div>
+      <Markdown content={message.content} />
 
       {message.isStreaming && (
         <div className="flex items-center gap-2 mt-2 py-1">

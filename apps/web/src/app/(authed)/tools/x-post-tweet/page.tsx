@@ -9,7 +9,7 @@ import { useCreditsStore } from "@/store/credits.store";
 import { useToolQueryParams } from "@/hooks/use-tool-query-params";
 import { cn } from "@creator-hub/ui";
 import api from "@/lib/api";
-import { markdownToSafeHtml } from "@/lib/sanitize";
+import { Markdown } from "@/components/markdown";
 import {
   ModelSettingsPanel,
   DEFAULT_MODEL_SETTINGS,
@@ -543,16 +543,21 @@ export default function XPostTweetPage() {
                       : "bg-primary text-primary-foreground ml-auto",
                   )}
                 >
-                  <div
-                    className="whitespace-pre-wrap"
-                    dangerouslySetInnerHTML={{
-                      __html: markdownToSafeHtml(
+                  {msg.role === "assistant" ? (
+                    <Markdown
+                      content={
                         msg.contentKey
                           ? t(msg.contentKey, msg.contentParams)
-                          : msg.content,
-                      ),
-                    }}
-                  />
+                          : msg.content
+                      }
+                    />
+                  ) : (
+                    <div className="whitespace-pre-wrap">
+                      {msg.contentKey
+                        ? t(msg.contentKey, msg.contentParams)
+                        : msg.content}
+                    </div>
+                  )}
 
                   {msg.draft && (
                     <TweetDraftCard

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useChatStore } from "@/store/chat.store";
 import { useI18n } from "@/i18n/i18n-provider";
+import { Markdown } from "@/components/markdown";
 
 export function ChatMessages() {
   const { t } = useI18n();
@@ -49,25 +50,27 @@ export function ChatMessages() {
                 </span>
               </div>
             )}
-            <div className="whitespace-pre-wrap text-sm leading-relaxed">
-              {message.content ||
-                (isStreaming &&
-                message.role === "assistant" &&
-                message.id.startsWith("assistant-") ? (
+            {message.role === "assistant" ? (
+              <>
+                {message.content ? (
+                  <Markdown content={message.content} />
+                ) : isStreaming && message.id.startsWith("assistant-") ? (
                   <span className="inline-flex items-center gap-1.5 text-text-dim">
                     <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
                     {t("chat.making")}
                   </span>
-                ) : (
-                  message.content
-                ))}
-              {isStreaming &&
-                message.role === "assistant" &&
-                message.id.startsWith("assistant-") &&
-                message.content && (
-                  <span className="ml-0.5 inline-block h-4 w-0.5 animate-pulse bg-text" />
-                )}
-            </div>
+                ) : null}
+                {isStreaming &&
+                  message.id.startsWith("assistant-") &&
+                  message.content && (
+                    <span className="ml-0.5 inline-block h-4 w-0.5 animate-pulse bg-text" />
+                  )}
+              </>
+            ) : (
+              <div className="whitespace-pre-wrap text-sm leading-relaxed">
+                {message.content}
+              </div>
+            )}
             {message.toolCalls && message.toolCalls.length > 0 && (
               <div className="mt-2 space-y-1">
                 {message.toolCalls.map((tc) => (
