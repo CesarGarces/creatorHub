@@ -8,6 +8,7 @@ import { useRobotina } from "@/hooks/use-robotina";
 import { useVoiceAssistantStore } from "@/store/voice-assistant.store";
 import { RobotinaOrb } from "@/components/voice-assistant/robotina-orb";
 import { AssistantActionCard } from "@/components/voice-assistant/assistant-action-card";
+import { AutoScrollText } from "@/components/voice-assistant/auto-scroll-text";
 import { FreeMinutesNotice } from "@/components/voice-assistant/free-minutes-notice";
 import { ORB_ACTION_KEYS, STATUS_KEYS } from "@/lib/voice-assistant/status";
 import { WidgetHeader } from "../widget-header";
@@ -89,9 +90,10 @@ export function VoiceAssistantWidget() {
         >
           {t(robotina.activity ?? STATUS_KEYS[state])}
         </p>
-        <p className="relative mt-1 line-clamp-2 min-h-10 max-w-sm text-center text-xs text-text-muted">
-          {caption}
-        </p>
+        <AutoScrollText
+          text={caption}
+          className="relative mt-1 h-10 w-full max-w-sm text-center text-xs leading-5 text-text-muted"
+        />
         {(lastAction?.status === "done" ||
           lastAction?.status === "needs_confirmation") && (
           <AssistantActionCard

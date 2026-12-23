@@ -102,7 +102,7 @@ creator-hub/
 │   │   │   │   ├── dashboard/
 │   │   │   │   ├── tools/[id]/
 │   │   │   │   ├── credits/
-│   │   │   │   ├── login/ --> login
+│   │   │   │   ├── login/
 │   │   │   │   └── register/
 │   │   │   ├── store/         # Zustand stores
 │   │   │   │   ├── auth.store.ts
